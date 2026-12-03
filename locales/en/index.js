@@ -85,7 +85,8 @@ export default {
     "eth.state.label": "Result",
     "eth.wallet": "Connected: {address} on {chain}",
     "eth.gas.label": "Gas",
-    "eth.gas.fixed": "A fixed limit is sent with the transaction. Your wallet shows the fee",
+    "eth.gas.fixed":
+      "Paid in ETH by the wallet you connect, so it needs a little ETH. A fixed limit is sent with the transaction. Your wallet shows the fee",
     "eth.tx.head.checking": "Checking the order",
     "eth.tx.head.asking": "Waiting for your wallet",
     "eth.tx.head.waiting": "ETH transaction sent",

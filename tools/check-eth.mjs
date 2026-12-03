@@ -165,6 +165,7 @@ export async function checkEthWhole() {
           assert.equal(world.wallet.chainId, net.chainId, `${what}: the wallet's network`);
           assert.deepEqual(world.sent, [], `${what}: a transaction before Confirm`);
           assert.ok(page.text("ethInfo").includes("A fixed limit is sent"), `${what}: what the page says of the gas`);
+          assert.ok(page.text("ethInfo").includes("needs a little ETH"), `${what}: the wallet needs ETH for the gas`);
 
           world.wallet.receipt = null;
           const held = world.hold("eth_sendTransaction");
