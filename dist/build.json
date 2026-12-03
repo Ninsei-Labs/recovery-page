@@ -1,8 +1,8 @@
 {
   "name": "@ninsei-labs/recovery-page",
-  "version": "0.4.5",
-  "commit": "561cd43a5b444a6d3ed9f07be2c88265b90b4a17",
-  "builtAt": "2026-11-26T04:20:48.235Z",
+  "version": "0.4.6",
+  "commit": "b6c7558f3069b24fb6f59b22b722ef77f7b35a20",
+  "builtAt": "2026-12-03T16:36:58.370Z",
   "files": [
     {
       "file": "monero.worker.js",
@@ -26,18 +26,18 @@
     },
     {
       "file": "locales/en/index.js",
-      "bytes": 38007,
-      "sha256": "66b1515313acdadbd61e62ebc796ad71821b672843ea3d69490df136254ea9bc"
+      "bytes": 38078,
+      "sha256": "e605326631059188551f4662b5cb2b03f7dcf9db76e70e5ab148951e0d39200f"
     },
     {
       "file": "locales/index.js",
       "bytes": 11150,
-      "sha256": "0c219653b6ccd18513c883976dd0d711a3f402bd5663a4f1c98fd688bbd25192"
+      "sha256": "8445f17f7573563b1d74684296dcc6681b1c238b6f91af5aa063b5f18327d8cd"
     },
     {
       "file": "index.html",
       "bytes": 13837,
-      "sha256": "a3cc1062e9b8e310c7f934e67b8f22921c0d175e4130fe9693f68cd8f1c33f7d"
+      "sha256": "431142848e04af1e9c377d1abe1b08dc471ac8fce0a5d6db398125ee7f707d4c"
     },
     {
       "file": "recovery.css",
@@ -47,7 +47,7 @@
     {
       "file": "diagnostics.html",
       "bytes": 3733,
-      "sha256": "5af7e3325df556e9d54167b9a3b39b79fd4420ee8bb50155abb7faf7e38e6c2c"
+      "sha256": "8c90761ecacaf1bf655d2da5e89920b0068b706f4d013e4894b6168b832cefb5"
     },
     {
       "file": "favicon.svg",
@@ -67,7 +67,7 @@
     {
       "file": "lib/node.js",
       "bytes": 12147,
-      "sha256": "3ef7225063a1b0739e6bb6d0e74254d586800d59d4e3380ab505a254a747120c"
+      "sha256": "dfb50a401a7355c7d94c0fd8f8d12d2371722375162d6537a762e79487d88d65"
     },
     {
       "file": "lib/reason.js",
@@ -77,12 +77,12 @@
     {
       "file": "lib/rows.js",
       "bytes": 2312,
-      "sha256": "7538e7f06261d813b89e1abebe02bc8007639214ba257d7d925433e37a5149b0"
+      "sha256": "ae7d787abbdbb9c1c18d7ea24f297df0848e1264820981ada2e15b0e4ad56906"
     },
     {
       "file": "lib/settlement.js",
       "bytes": 16133,
-      "sha256": "f8b63056711727ec4c6206b7c57fd0b8cb5d4dc448f2eb4621fc7b5df9087f6b"
+      "sha256": "6f64c215782bb1e36eb361058349f023acd6e92e8fade8a9ca44b89a73b2754b"
     },
     {
       "file": "lib/withdrawal.js",
@@ -152,12 +152,12 @@
     {
       "file": "recovery.js",
       "bytes": 109217,
-      "sha256": "49cbd9da013fe81aeffeccff6c4a0164ddca43d710254edc5e5df74409539cad"
+      "sha256": "c75d0e83e4bb951e78379d4fefcf0a2e41fa3eada0e480869d49d5dcfcf2355a"
     },
     {
       "file": "diagnostics.js",
       "bytes": 19895,
-      "sha256": "2583b3960c451d1ac5b05ce9db721d616d56b09e65aab53499cc3bedee68f715"
+      "sha256": "565c4ae32a1cd6488c4ec12e55238ba88f022bed55d0abfe3513bcb02e7cccca"
     }
   ]
 }
