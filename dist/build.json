@@ -1,8 +1,8 @@
 {
   "name": "@ninsei-labs/recovery-page",
   "version": "0.4.6",
-  "commit": "b6c7558f3069b24fb6f59b22b722ef77f7b35a20",
-  "builtAt": "2026-12-03T16:36:58.370Z",
+  "commit": "9734f1afd09581f26450d94babac6b91974e0c26",
+  "builtAt": "2026-12-05T10:17:48.654Z",
   "files": [
     {
       "file": "monero.worker.js",
@@ -36,18 +36,18 @@
     },
     {
       "file": "index.html",
-      "bytes": 13837,
-      "sha256": "431142848e04af1e9c377d1abe1b08dc471ac8fce0a5d6db398125ee7f707d4c"
+      "bytes": 13842,
+      "sha256": "b62eba51b6c5442a150f45beede9503255373d102ad9124e5806087a1363fb1b"
     },
     {
       "file": "recovery.css",
-      "bytes": 33985,
-      "sha256": "d13be5a2121414a3fe401be7e02bb41191a754c97dcfaada38b133a71b73a5be"
+      "bytes": 34032,
+      "sha256": "23ca1512110f172311dffe2e395d1a5acb8ab9fd5672fbe446909c02832ec6d7"
     },
     {
       "file": "diagnostics.html",
-      "bytes": 3733,
-      "sha256": "8c90761ecacaf1bf655d2da5e89920b0068b706f4d013e4894b6168b832cefb5"
+      "bytes": 3738,
+      "sha256": "64b4bc525df202000be8534662ba991754912e777228ce9d89bd35f17eaba10e"
     },
     {
       "file": "favicon.svg",
@@ -66,8 +66,8 @@
     },
     {
       "file": "lib/node.js",
-      "bytes": 12147,
-      "sha256": "dfb50a401a7355c7d94c0fd8f8d12d2371722375162d6537a762e79487d88d65"
+      "bytes": 12156,
+      "sha256": "cba2faf498dd8cfad36df6075915f6d4fe48477d2c8edc1d0a298ae93476f797"
     },
     {
       "file": "lib/reason.js",
@@ -146,13 +146,13 @@
     },
     {
       "file": "_headers",
-      "bytes": 910,
-      "sha256": "fe442d079a39d3a1f01144d7f82bfabb230f87db86540208fca0457ee686888a"
+      "bytes": 915,
+      "sha256": "a8f6782c16a8c74833951ced1e2849cb9f47fa855228a9900be30dfe88db966d"
     },
     {
       "file": "recovery.js",
-      "bytes": 109217,
-      "sha256": "c75d0e83e4bb951e78379d4fefcf0a2e41fa3eada0e480869d49d5dcfcf2355a"
+      "bytes": 110000,
+      "sha256": "fd523a9b253ea6f3aa4a66df830555e4e9b12d438bd4ff275b9205e2e6481f05"
     },
     {
       "file": "diagnostics.js",

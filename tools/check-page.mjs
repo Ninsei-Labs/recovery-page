@@ -83,6 +83,44 @@ export async function checkListedNodeOnly() {
   return `${cases.length} links and kept values, a listed node used each time`;
 }
 
+export async function checkNodeListOnOpen() {
+  const probes = [];
+  const sdk = {
+    probeMoneroNode: async ({ url }) => {
+      probes.push(url);
+      return {
+        ok: true,
+        network: url === NODES[NODES.length - 1] ? "stagenet" : "mainnet",
+        synchronized: true,
+        height: 100,
+        ms: 7,
+      };
+    },
+  };
+  const { page, elements } = await pageBundle({ rowSdk: sdk });
+  page.__seed({ loadWallet: async () => true, walletCheck: null });
+  await page.startNode();
+  const list = elements.get("nodeList");
+  assert.equal(list.children.length, NODES.length, "the list does not have every listed node");
+  assert.ok(
+    list.children.every((row) => row.dataset.state === "unknown"),
+    "a closed list must say not checked, not checking forever",
+  );
+  assert.equal(probes.length, 0, "opening the page must not probe every listed node");
+
+  elements.get("nodeChange").listeners.click();
+  for (let i = 0; i < 20; i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+    if (list.children.every((row) => row.dataset.state === "good")) break;
+  }
+  assert.deepEqual([...new Set(probes)].sort(), [...NODES].sort(), "opening the list must ask every listed node once");
+  assert.ok(
+    list.children.every((row) => row.dataset.state === "good"),
+    "opening the list must replace checking with the answers",
+  );
+  return `${NODES.length} nodes checked when the list opens`;
+}
+
 export async function checkKeyFile() {
   const calls = [];
   const sdk = {
