@@ -29,6 +29,7 @@ export {
   openRecoveryKeyFile,
   findSwaps,
   readEscrowEventsByTopic,
+  createSettlementLogReader,
   buildPayload,
   createRecoveryFile,
 } from "@ninsei-labs/sdk/recovery";

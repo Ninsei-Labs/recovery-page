@@ -416,6 +416,7 @@ await check("a reason is names and numbers, never a text of what failed", async 
   // A code the page does not know says so, by its name; one that is a text says nothing of it.
   assert.equal(given({ code: "NEW_CODE" }), 'reason.unknown {"code":"NEW_CODE"}');
   assert.equal(given({ code: 4001 }), 'reason.number {"code":"4001"}');
+  assert.equal(given({ code: "recovery-failed", params: { stage: "logs" } }), "reason.logs {}");
   assert.equal(given(new TypeError("a text")), 'reason.none {"name":"TypeError"}');
   assert.deepEqual(txIds([half, half.toUpperCase(), "not an id", null, half + "0"]), [half]);
   assert.deepEqual(txIds(half), []);
@@ -467,7 +468,7 @@ await check("the node list has no check button and no field, and its rows are ra
 const { swapState, moneyState, statusFromEvents, scanStartHeight, tipHeaderHeight, tipTrusted } = await import(
   pathToFileURL(join(ROOT, "lib", "withdrawal.js")).href
 );
-const { SETTLEMENT, settlementOf, evmCall, keyNetworks, evmLogs, LOG_WINDOW } = await import(
+const { SETTLEMENT, settlementOf, evmCall, keyNetworks } = await import(
   pathToFileURL(join(ROOT, "lib", "settlement.js")).href
 );
 // THE 128-BIT TEST VECTORS OF THE BIP39 SPECIFICATION: valid twelve-word keys that are nobody's.
@@ -854,6 +855,7 @@ await check("sweep.fromOrder opens the address the maker paid, on a buy and a se
           escrow,
           factory,
           salt,
+          identified: true,
           side: buy ? "locker" : "claimer",
           locker: buy ? "0x" + "11".repeat(20) : "0x" + "22".repeat(20),
           claimer: buy ? "0x" + "22".repeat(20) : "0x" + "11".repeat(20),
@@ -983,6 +985,7 @@ await check("sweep.fromOrder refuses an order that does not fit the key, by what
   };
   const sell = {
     ...base,
+    identified: true,
     side: "claimer",
     edPointLocker: word(other.spendPoint),
     edPointClaimer: word(person.spendPoint),
@@ -1166,186 +1169,6 @@ await check(
   },
 );
 
-await check(
-  "a log search is read in windows that cover its range exactly, and a window nobody answers fails it all",
-  async () => {
-    const factory = "0x" + "f".repeat(40);
-    const topics = ["0x" + "1".repeat(64)];
-    // Every window answers with one log naming the window it came from.
-    const windowsOf = async (from, to) => {
-      const asked = [];
-      const fetchImpl = async (url, init) => {
-        const filter = JSON.parse(init.body).params[0];
-        asked.push(filter);
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ result: [{ window: [filter.fromBlock, filter.toBlock] }] }),
-        };
-      };
-      const logs = await evmLogs(
-        "arbitrum-sepolia",
-        { address: factory, topics, fromBlock: from, toBlock: to },
-        fetchImpl,
-      );
-      return { asked, logs };
-    };
-    const ranges = [
-      [0, 0],
-      [5, 5 + LOG_WINDOW - 1],
-      [5, 5 + LOG_WINDOW],
-      [318_911_595, 321_471_445],
-      [1, 3 * LOG_WINDOW + 7],
-      [7, 7 + 10 * LOG_WINDOW - 1],
-    ];
-    for (const [from, to] of ranges) {
-      const { asked, logs } = await windowsOf(from, to);
-      const spans = asked.map((f) => [Number(BigInt(f.fromBlock)), Number(BigInt(f.toBlock))]);
-      assert.equal(spans.length, Math.ceil((to - from + 1) / LOG_WINDOW), `${from}..${to}: ${spans.length} windows`);
-      assert.equal(spans[0][0], from, `${from}..${to}: starts at ${spans[0][0]}`);
-      assert.equal(spans[spans.length - 1][1], to, `${from}..${to}: ends at ${spans[spans.length - 1][1]}`);
-      for (let i = 0; i < spans.length; i += 1) {
-        assert.ok(
-          spans[i][1] - spans[i][0] + 1 <= LOG_WINDOW && spans[i][1] >= spans[i][0],
-          `${from}..${to}: window ${spans[i]}`,
-        );
-        if (i > 0)
-          assert.equal(spans[i][0], spans[i - 1][1] + 1, `${from}..${to}: a gap or an overlap before ${spans[i]}`);
-      }
-      for (const filter of asked) {
-        assert.equal(filter.address, factory);
-        assert.deepEqual(filter.topics, topics);
-      }
-      assert.deepEqual(
-        logs.map((log) => log.window),
-        asked.map((f) => [f.fromBlock, f.toBlock]),
-        `${from}..${to}: logs lost or out of order`,
-      );
-    }
-    // The wide RPC refuses the range: the next RPC answers the same window.
-    const [first, second] = SETTLEMENT["arbitrum-sepolia"].rpcs;
-    const urls = [];
-    const moved = await evmLogs(
-      "arbitrum-sepolia",
-      { address: factory, topics, fromBlock: 10, toBlock: 20 },
-      async (url) => {
-        urls.push(url);
-        return url === first
-          ? {
-              ok: true,
-              status: 200,
-              json: async () => ({ error: { code: -32602, message: "query spans too many blocks" } }),
-            }
-          : { ok: true, status: 200, json: async () => ({ result: [{ n: 1 }] }) };
-      },
-    );
-    assert.deepEqual(moved, [{ n: 1 }]);
-    assert.deepEqual(urls, [first, second]);
-    // One window that no RPC answers fails the whole read: no list with a hole in it.
-    let calls = 0;
-    await assert.rejects(
-      evmLogs(
-        "arbitrum-sepolia",
-        { address: factory, topics, fromBlock: 0, toBlock: 2 * LOG_WINDOW },
-        async (url, init) => {
-          calls += 1;
-          const filter = JSON.parse(init.body).params[0];
-          return filter.fromBlock === "0x" + LOG_WINDOW.toString(16)
-            ? { ok: false, status: 503, json: async () => null }
-            : { ok: true, status: 200, json: async () => ({ result: [{ n: 1 }] }) };
-        },
-      ),
-      /no arbitrum-sepolia RPC answered eth_getLogs/,
-    );
-    assert.ok(calls >= 2, `${calls} requests`);
-    // The whole set refuses a range for its width: the read splits it until a width is accepted, and the pieces
-    // cover the original range exactly. This is the shape of the public Arbitrum endpoints' answers.
-    let splitCalls = 0;
-    const split = await evmLogs(
-      "arbitrum-sepolia",
-      { address: factory, topics, fromBlock: 100, toBlock: 5_100 },
-      async (url, init) => {
-        splitCalls += 1;
-        const filter = JSON.parse(init.body).params[0];
-        const span = Number(BigInt(filter.toBlock)) - Number(BigInt(filter.fromBlock)) + 1;
-        if (span > 1_000)
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({ error: { code: -32602, message: "block range is too large" } }),
-          };
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ result: [{ window: [filter.fromBlock, filter.toBlock] }] }),
-        };
-      },
-    );
-    const splitSpans = split.map((log) => [Number(BigInt(log.window[0])), Number(BigInt(log.window[1]))]);
-    assert.ok(
-      splitSpans.every(([start, end]) => end - start + 1 <= 1_000),
-      "a refused width was not split",
-    );
-    assert.equal(splitSpans[0][0], 100);
-    assert.equal(splitSpans[splitSpans.length - 1][1], 5_100);
-    for (let i = 1; i < splitSpans.length; i += 1)
-      assert.equal(splitSpans[i][0], splitSpans[i - 1][1] + 1, "the split left a gap");
-    assert.ok(splitCalls > 1, `${splitCalls} requests`);
-    // A range that is not two block numbers is one request, as given.
-    const { asked } = await windowsOf(1000, "latest");
-    assert.deepEqual(
-      asked.map((f) => [f.fromBlock, f.toBlock]),
-      [["0x3e8", "latest"]],
-    );
-    return `${ranges.length} ranges`;
-  },
-);
-
-await check("log topics preserve OR alternatives and reject malformed positions before transport", async () => {
-  const address = "0x" + "f".repeat(40);
-  const first = "0x" + "1".repeat(64);
-  const second = "0x" + "2".repeat(64);
-  let calls = 0;
-  const topics = [[first, second], null, first];
-  const fetchImpl = async (_url, init) => {
-    calls += 1;
-    const request = JSON.parse(init.body);
-    assert.equal(request.method, "eth_getLogs");
-    assert.deepEqual(request.params[0].topics, topics);
-    return { ok: true, status: 200, json: async () => ({ result: [] }) };
-  };
-  assert.deepEqual(await evmLogs("arbitrum-sepolia", { address, topics, fromBlock: 1, toBlock: 2 }, fetchImpl), []);
-  assert.equal(calls, 1);
-  for (const invalid of [1, {}, [first, 1], [first, null], [[first]]]) {
-    await assert.rejects(evmLogs("arbitrum-sepolia", { address, topics: [invalid] }, fetchImpl), /bad topic/);
-  }
-  assert.equal(calls, 1, "invalid topic positions reached transport");
-});
-
-await check("a log search takes an address list and forwards it unchanged", async () => {
-  const first = "0x" + "a".repeat(40);
-  const second = "0x" + "b".repeat(40);
-  const topics = ["0x" + "1".repeat(64)];
-  let filter = null;
-  const fetchImpl = async (_url, init) => {
-    filter = JSON.parse(init.body).params[0];
-    return { ok: true, status: 200, json: async () => ({ result: [] }) };
-  };
-  assert.deepEqual(
-    await evmLogs("arbitrum-sepolia", { address: [first, second], topics, fromBlock: 1, toBlock: 2 }, fetchImpl),
-    [],
-  );
-  assert.deepEqual(filter.address, [first, second]);
-  await assert.rejects(
-    evmLogs("arbitrum-sepolia", { address: [first, "0x12"], topics, fromBlock: 1, toBlock: 2 }, fetchImpl),
-    /bad address/,
-  );
-  await assert.rejects(
-    evmLogs("arbitrum-sepolia", { address: [], topics, fromBlock: 1, toBlock: 2 }, fetchImpl),
-    /bad address/,
-  );
-});
-
 await check("the page's escrow-state read sends no escrow addresses", async () => {
   const { checkFindSwaps } = await import("./check-page.mjs");
   return checkFindSwaps();
@@ -1358,8 +1181,9 @@ await check('an unread network is named and retried, the rows found stay, and "n
   return checkKeySearchRetry();
 });
 
-await check("the SDK's topic-only escrow events decode through the page's log reader", async () => {
-  const { readEscrowEventsByTopic, ESCROW_EVENT_TOPICS } = await import("@ninsei-labs/sdk/recovery");
+await check("the SDK's topic-only escrow events decode through the SDK's log reader", async () => {
+  const { readEscrowEventsByTopic, createSettlementLogReader, ESCROW_EVENT_TOPICS } =
+    await import("@ninsei-labs/sdk/recovery");
   const escrow = "0x" + "c".repeat(40);
   const other = "0x" + "d".repeat(40);
   const half = "0x" + "e".repeat(64);
@@ -1378,7 +1202,10 @@ await check("the SDK's topic-only escrow events decode through the page's log re
     return { ok: true, status: 200, json: async () => ({ result: [log] }) };
   };
   const events = await readEscrowEventsByTopic({
-    evmLogs: (request) => evmLogs("arbitrum-sepolia", request, fetchImpl),
+    evmLogs: createSettlementLogReader({
+      rpcs: SETTLEMENT["arbitrum-sepolia"].rpcs,
+      fetchImpl,
+    }),
     fromBlock: 1,
     toBlock: 2,
   });
@@ -1401,7 +1228,7 @@ const { moneroHeaderTime, moneroReaders, nodeFor } = await import(pathToFileURL(
 await check(
   "the SDK's start height comes back through the page's readers from a node that answers like monerod",
   async () => {
-    const { findSwaps, takerHalvesV2 } = await import("@ninsei-labs/sdk/recovery");
+    const { findSwaps, createSettlementLogReader, takerHalvesV2 } = await import("@ninsei-labs/sdk/recovery");
     const { ORDER_CREATED_TOPIC } = await import("@ninsei-labs/sdk/evm");
     const words = "legal winner thank year wave sausage worth useful legal winner thank yellow";
     const factory = "0x" + "f".repeat(40);
@@ -1446,17 +1273,20 @@ await check(
       const readers = await moneroReaders("https://node.example", "stagenet", node.probe, node.fetchImpl);
       assert.ok(readers, "no readers for a node on the swap's network");
       const blocks = times.map((_, i) => 1_000 + i);
+      const readLogs = createSettlementLogReader({
+        rpcs: SETTLEMENT["arbitrum-sepolia"].rpcs,
+        fetchImpl: async (_url, init) => {
+          const filter = JSON.parse(init.body).params[0];
+          assert.ok(Array.isArray(filter.topics[0]), "the SDK's topic alternatives did not reach transport");
+          assert.equal(filter.address, factory);
+          return { ok: true, status: 200, json: async () => ({ result: logsFor(blocks) }) };
+        },
+      });
       const found = await findSwaps({
         mnemonic: words,
         chainId: 421614,
         factory,
-        evmLogs: (request) =>
-          evmLogs("arbitrum-sepolia", request, async (_url, init) => {
-            const filter = JSON.parse(init.body).params[0];
-            assert.ok(Array.isArray(filter.topics[0]), "the SDK's topic alternatives did not reach transport");
-            assert.equal(filter.address, factory);
-            return { ok: true, status: 200, json: async () => ({ result: logsFor(blocks) }) };
-          }),
+        evmLogs: readLogs,
         evmBlockTime: async (block) => times[block - 1_000],
         ...readers,
       });

@@ -30,6 +30,9 @@ export function reasonOf(error, t) {
   if (!name) return t("reason.none", { name: nameOf(error && error.name) || "?" });
   const params = publicFields(error.params);
   if (name.startsWith("page.")) return t("reason." + name, params);
+  // THE LOG READ'S SDK ERROR carries `stage: "logs"`. The generic key phrase would tell a person their key or file
+  // could not be read; name the chain read instead.
+  if (name === "recovery-failed" && params.stage === "logs") return t("reason.logs");
   const words = t("sdk." + name, params);
   return t("sdk." + name) === name ? t("reason.unknown", { code: words }) : words;
 }

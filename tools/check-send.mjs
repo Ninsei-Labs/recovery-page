@@ -199,6 +199,20 @@ async function pageBundle({ rowSdk: extraSdk = {}, context: extraContext = {} } 
   const facades = new Map();
   const rowSdk = {
     createNinsei: ({ settlement, xmrNetwork }) => facades.get(settlement.chain + "/" + xmrNetwork) || null,
+    // THE SDK OWNS THE LOG TRANSPORT. The fake forwards one request to the context fetch so a check can still see
+    // the filter the page asked for; the real reader's range rules are covered by the SDK's own checks.
+    createSettlementLogReader({ rpcs, fetchImpl }) {
+      return async (request) => {
+        const response = await fetchImpl(rpcs[0], {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getLogs", params: [request] }),
+        });
+        const body = await response.json();
+        if (!body || body.error) throw { code: "recovery-failed", params: { stage: "logs" } };
+        return body.result;
+      };
+    },
     msFromOrderSeconds,
     formatXmr: (value) => String(value),
     memoryAdapter: () => ({}),
@@ -233,7 +247,7 @@ async function pageBundle({ rowSdk: extraSdk = {}, context: extraContext = {} } 
   return { page, elements, window };
 }
 
-function fakeCore({ relay = async () => ({ txids: [] }), planResult = null } = {}) {
+function fakeCore({ relay = async () => ({ txids: [] }), planResult = null, fromOrderResult = null } = {}) {
   const calls = {
     relay: 0,
     sign: 0,
@@ -323,7 +337,7 @@ function fakeCore({ relay = async () => ({ txids: [] }), planResult = null } = {
       },
       async fromOrder() {
         calls.fromOrder += 1;
-        return { contents: { kind: "file" }, address: "address" };
+        return fromOrderResult || { contents: { kind: "file" }, address: "address" };
       },
       async keys() {
         return { privateSpendKey: "spend", privateViewKey: "view", address: "address" };
@@ -404,6 +418,48 @@ export async function checkOpenAndSync() {
   assert.equal(opened.page.__state().plan.revealedHalf, true);
   assert.equal(opened.elements.get("heightBox").hidden, true, "a known restore height hides the height field");
   assert.equal(opened.elements.get("restoreHeight").value, "1", "the field carries the plan's restore height");
+
+  // AN IDENTIFIED SALE WITHOUT THE MAKER PROOF HAS NO PAYMENT INSTRUCTION. fromOrder still returns the address
+  // used by the claim and the withdrawal, but the page must not show it as where to send XMR.
+  const unproved = await pageBundle();
+  const unprovedCore = fakeCore({
+    fromOrderResult: { contents: { kind: "file" }, address: "address", paymentAddress: null },
+  });
+  unproved.page.facades.set("testnet/testnet", unprovedCore);
+  unproved.page.__seed({
+    key: { mnemonic: "words", fingerprint: "fp" },
+    nodeNetwork: "testnet",
+    dest: address,
+  });
+  const saleRow = {
+    ...row,
+    side: "sell",
+    swap: { ...row.swap, side: "claimer" },
+    status: { isFunded: true, isClaimed: false, isRefunded: true, isReady: false },
+  };
+  assert.equal(await unproved.page.openSwap(saleRow), true);
+  assert.equal(unprovedCore.calls.fromOrder, 1, "the sale still builds its withdrawal material");
+  const unprovedSteps = unproved.page.__state().steps;
+  assert.ok(
+    unprovedSteps.some((line) => line.includes("log.swap.payment.none")),
+    "a sale without the maker proof must say why no payment address is shown",
+  );
+  assert.ok(
+    !unprovedSteps.some((line) => line.includes("log.swap.address.checked")),
+    "a sale without the maker proof must not show address as a payment instruction",
+  );
+
+  // AN UNIDENTIFIED SALE HAS NO HALF: opening it directly must not reach fromOrder.
+  const unidentified = await pageBundle();
+  const unidentifiedCore = fakeCore();
+  unidentified.page.facades.set("testnet/testnet", unidentifiedCore);
+  unidentified.page.__seed({ key: { mnemonic: "words", fingerprint: "fp" }, nodeNetwork: "testnet", dest: address });
+  const unidentifiedRow = {
+    ...saleRow,
+    swap: { ...saleRow.swap, identified: false, identifiedReason: "ambiguous-salt", saltMatches: 2 },
+  };
+  assert.equal(await unidentified.page.openSwap(unidentifiedRow), false);
+  assert.equal(unidentifiedCore.calls.fromOrder, 0, "an unidentified sale must not return a half");
 
   // A MISSING HEIGHT IS A NAMED STATE: the field is empty and the warning beside it is shown, never a zero scan.
   const missingHeight = await pageBundle();
