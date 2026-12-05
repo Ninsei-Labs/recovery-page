@@ -820,7 +820,7 @@ export async function checkNodeAndHeight() {
   await started(async (page, world) => {
     assert.deepEqual(
       page.nodeShown(),
-      { radio: STAGENET_NODE, line: "xmr-stagenet.ninsei.finance" },
+      { radio: STAGENET_NODE, line: "xmr-stagenet.ninsei.finance · 0 ms" },
       "the node the page chose for a testnet swap is not the one the list shows",
     );
     const held = world.hold("rpc");
@@ -835,7 +835,7 @@ export async function checkNodeAndHeight() {
       world.wallets.map((wallet) => wallet.node),
       [STAGENET_NODE],
     );
-    assert.deepEqual(page.nodeShown(), { radio: STAGENET_NODE, line: "xmr-stagenet.ninsei.finance" });
+    assert.deepEqual(page.nodeShown(), { radio: STAGENET_NODE, line: "xmr-stagenet.ninsei.finance · 0 ms" });
   });
   // A Withdraw that stopped before its wallet opened gives the choice back.
   await started(async (page, world) => {
