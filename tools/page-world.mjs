@@ -24,10 +24,10 @@ const MAKER = "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong";
 // Noon of an example day, and the settlement block that is the latest then.
 export const NOW = Date.UTC(2026, 10, 20, 12);
 const NOW_SEC = NOW / 1000;
-const LATEST_BLOCK = 326_100_000;
-const ORDER_BLOCK = 326_050_000;
+const LATEST_BLOCK = 335_100_000;
+const ORDER_BLOCK = 335_050_000;
 // The factory and the chain the example XMR swaps are on; an ETH world is given its own network.
-const SEPOLIA = { id: "arbitrum-sepolia", chainId: 421614, factory: "0x245d3a4ac4b98d713f6c5130b56cd5d550f8cefe" };
+const SEPOLIA = { id: "arbitrum-sepolia", chainId: 421614, factory: "0xe692b3526f79d85f666af4b506999f78e0e016c9" };
 const TIP = 2_000_000; // the top Monero block
 const FUNDED_AT = TIP - 25;
 const ORDER_SEC = NOW_SEC - 3600;
@@ -167,6 +167,16 @@ export function settlementChain(orders, call, failing = () => false, net = SEPOL
           });
         }
         if (method === "eth_call") {
+          const to = params[0].to.toLowerCase();
+          // THE ONE-SALT IDENTITY READ. The SDK asks the launch factory's escrowBySalt(bytes32); return the escrow
+          // whose salt matches, or the zero address. The escrow's own revealed-half read follows the old path.
+          if (to === net.factory || SETTLEMENT[net.id]?.factories[to] !== undefined) {
+            const salt = String(params[0].data || "")
+              .slice(10)
+              .toLowerCase();
+            const order = orders.find((entry) => String(entry.salt).replace(/^0x/, "").toLowerCase() === salt);
+            return json({ result: "0x" + word(order ? order.escrow : "0") });
+          }
           const order = orders.find((o) => o.escrow === params[0].to.toLowerCase());
           assert.ok(order, "a call to an address that is no order's escrow");
           // revealedHalf(): the half the maker published when it took the ETH.
@@ -320,6 +330,11 @@ export async function xmrWorld({ from = 0 } = {}) {
             },
           });
         }
+        if (request.method === "is_key_image_spent") {
+          // MONEROD HAS NO SUCH JSON-RPC METHOD: the spent check is the `/is_key_image_spent` path only, and the
+          // fake must answer what the node answers. The branch was a shape no real node serves.
+          throw new Error("monerod has no is_key_image_spent JSON-RPC method");
+        }
       }
       if (path === "/get_transactions") {
         const spends = swaps.map((swap) => ({ key: { k_image: swap.image, key_offsets: [] } }));
@@ -335,6 +350,20 @@ export async function xmrWorld({ from = 0 } = {}) {
       if (path === "/get_transaction_pool_hashes") {
         if (node.mode === "short") return { ok: false, status: 503 };
         return json({ status: "OK", tx_hashes: node.mode === "spent" ? [SPENDING] : [] });
+      }
+      if (path === "/is_key_image_spent") {
+        // THE SPENT CHECK IS A PATH, NOT A JSON-RPC METHOD. monerod answers 0 for an unspent image and 2 for one
+        // spent in the pool; the world's `spent` mode puts the swap's image in that pool (the same SPENDING transaction
+        // the pool-hashes answer names), so the SDK's re-check sees the spend it is meant to catch.
+        const images = Array.isArray(request.key_images) ? request.key_images : [];
+        const spentStatus = images.map((image) => {
+          const asked = String(image).replace(/^0x/i, "").toLowerCase();
+          return node.mode === "spent" &&
+            swaps.some((swap) => String(swap.image).replace(/^0x/i, "").toLowerCase() === asked)
+            ? 2
+            : 0;
+        });
+        return json({ status: "OK", spent_status: spentStatus });
       }
       throw new Error("the page asked the Monero node for " + path + " " + (request.method || ""));
     });
@@ -531,6 +560,10 @@ export function ethWorld(net, { from = 20 } = {}) {
         }
         if (method === "eth_getBlockByNumber") return { timestamp: "0x" + NOW_SEC.toString(16) };
         if (method === "eth_call") {
+          // THE ACTION'S DRY RUN. The SDK simulates refund(0) before it asks the wallet to sign and accepts only
+          // the escrow's own BadHalf revert; the zero word cannot match the order's half commitment.
+          if (params[0].data.startsWith("0x7249fbb6"))
+            throw Object.assign(new Error("execution reverted"), { data: "0x0911bd1c" });
           const order = all.find((entry) => entry.escrow === params[0].to.toLowerCase());
           assert.ok(order, "the wallet was asked to read an address that is no order's escrow");
           const read = Object.entries(slots(order)).find(([name]) => selector(name) === params[0].data);

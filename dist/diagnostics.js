@@ -26,8 +26,8 @@ function requireNetwork(info) {
   return net;
 }
 
-const BUNDLE = "./assets/vendors/monero/monero-ts-browser.js?v=f7dc8fd1";
-const WORKER = "./monero.worker.js?v=a118abf5";
+const BUNDLE = "./assets/vendors/monero/monero-ts-browser.js?v=6177f32d";
+const WORKER = "./monero.worker.js?v=86c88603";
 const SCAN_LOOKBACK = 3000;
 
 const out = document.getElementById("out");

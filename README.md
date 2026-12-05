@@ -35,9 +35,15 @@ What the page reads for a swap, and where:
 | the maker's half       | the escrow's `revealedHalf()`, read by the SDK's `sweep.plan`                                                                                           |
 | the blocks to scan     | from the start block (`sweep.restore`), scanned in full; a scan that does not finish is reported as incomplete, not as "nothing arrived"                |
 
+The search also asks the launch factory's `escrowBySalt(salt)` through the page's public `evmCall`. An order whose
+salt names more than one escrow, or whose factory read does not identify it, is shown with the reason and cannot be
+opened: a key match alone is not a claim.
+
 The SDK's withdrawal (`sweep.plan`, `keys`, `sign`, `relay`) takes a per-swap payload. The page asks
 `sweep.fromOrder` for that payload: the SDK takes the key and the found order, checks the points, builds the joint
-address and returns the file the withdrawal accepts. The page keeps no payload rule of its own.
+address and returns the file the withdrawal accepts. The page keeps no payload rule of its own. A key-found sale
+without the maker's proof has no `paymentAddress`: its joint `address` is used for the claim and the withdrawal, never
+shown as the place to send XMR.
 
 `sign` also needs the verified unspent key images of the outputs it may spend. The page reads its own node with
 `swaps.readRecovery`, derives the images with `sweep.keyImages` from the verified funding outputs, and keeps the

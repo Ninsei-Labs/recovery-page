@@ -33,7 +33,7 @@ import {
   moneroHeaderTime,
   nodeFor,
 } from "./lib/node.js";
-import { keyNetworks, settlementOf, evmCall, evmLogs, evmBlockNumber, evmBlockTime } from "./lib/settlement.js";
+import { keyNetworks, settlementOf, evmCall, evmBlockNumber, evmBlockTime } from "./lib/settlement.js";
 import { nameOf, pageFailure, reasonOf, txIds } from "./lib/reason.js";
 import {
   swapState,
@@ -501,6 +501,13 @@ async function newFacade(settlement, xmrNetwork) {
   });
 }
 
+// THE SETTLEMENT LOG TRANSPORT IS THE SDK'S. The page keeps the CORS-checked RPC list in `SETTLEMENT`; the package
+// owns range splitting, provider fallthrough and the block-receipts fallback. A failed read is the SDK's named
+// `recovery-failed`, never an empty list.
+function settlementLogReader(m, net) {
+  return m.createSettlementLogReader({ rpcs: settlementOf(net.id).rpcs, fetchImpl: globalThis.fetch });
+}
+
 // --- 0b. Environment: without these checks nothing makes sense ---
 
 // THE WALLET IN THIS TAB: the monero-ts bundle, the built SDK core and the worker file. Checked once: they do not
@@ -789,6 +796,7 @@ async function readSwaps(mine, more) {
   for (const source of mine.sources) {
     if (source.complete) continue;
     const net = source.net;
+    const logReader = settlementLogReader(m, net);
     let found;
     let latest;
     try {
@@ -797,7 +805,10 @@ async function readSwaps(mine, more) {
         mnemonic: mine.key.mnemonic,
         chainId: net.chainId,
         factories: net.factories,
-        evmLogs: (request) => evmLogs(net.id, request),
+        evmLogs: logReader,
+        // THE ONE-SALT IDENTITY READ. The SDK asks the launch factory's escrowBySalt(salt); the page supplies
+        // its public eth_call seam, so two key matches under one salt stay unidentified.
+        evmCall: (request) => evmCall(net.id, request),
         toBlock: latest,
         // THE START HEIGHT IS THE SDK'S RULE: the page hands it the order's block time and a Monero node's tip and
         // headers, read the way a node answers them (lib/node.js), from the node a swap of this network uses.
@@ -862,7 +873,7 @@ async function readSwaps(mine, more) {
           // carries no address filter. The page keeps the events of its own rows below. The range starts at the
           // earliest order this key actually found, not at the earliest factory: a factory older than every order
           // is a range the RPC does not have to scan.
-          evmLogs: (request) => evmLogs(net.id, request),
+          evmLogs: logReader,
           fromBlock: (() => {
             const earliest = networkRows.reduce((first, row) => {
               const block = Number(row.swap.blockNumber);
@@ -954,6 +965,10 @@ function swapRow(row) {
   const state = rowStateOf(row);
   const when = row.time ? d(row.time * 1000, { dateStyle: "medium" }) : t("swap.date.unknown");
   const side = t(row.side === "buy" ? "value.side.buy" : row.side === "sell" ? "value.side.sell" : "swap.side.unknown");
+  const params = {
+    deadline: state.params.deadline ? d(state.params.deadline) : "",
+    ...(state.params.reason ? { reason: t("swap.reason." + state.params.reason) } : {}),
+  };
   let action;
   if (state.action === "withdraw" || state.action === "refund" || state.action === "claim") {
     action = h("button", {
@@ -969,7 +984,7 @@ function swapRow(row) {
       text:
         state.action === "later" && row.side === "sell"
           ? t("swap.action.sell.later", { deadline: state.params.deadline ? d(state.params.deadline) : "" })
-          : t("swap.action." + state.action, { deadline: state.params.deadline ? d(state.params.deadline) : "" }),
+          : t("swap.action." + state.action, params),
     });
   }
   return h(
@@ -987,7 +1002,7 @@ function swapRow(row) {
       ]),
       h("p", {
         class: "swap-state",
-        text: t("swap.state." + state.state, { deadline: state.params.deadline ? d(state.params.deadline) : "" }),
+        text: t("swap.state." + state.state, params),
       }),
       ...(contradicted(row) ? [h("p", { class: "swap-state", "data-conflict": "", text: t("swap.conflict") })] : []),
       h("div", { class: "swap-do" }, [action, ...(contradicted(row) ? [checkAgain(row)] : [])]),
@@ -1024,13 +1039,23 @@ function injectedProvider() {
 
 // THE ACTION FACADE HAS NO CHAIN READ OF ITS OWN, so the SDK's slot check and clock read through the wallet that will
 // send; the page's public RPC here would let the check and the signature see two different chains.
-function actionCore(swap) {
+function actionCore(swap, wallet = null) {
+  // THE ACTION'S CONTRACT READS GO THROUGH THE SAME WALLET THAT SIGNS. Passing this call seam also keeps the
+  // action's block at `latest` through that reader, so the SDK never asks the wallet for a second block identity.
+  const call = wallet
+    ? async ({ to, data }) => {
+        const result = await wallet.request({ method: "eth_call", params: [{ to, data }, "latest"] });
+        if (typeof result !== "string" || !result.startsWith("0x")) throw pageFailure("answer");
+        return result;
+      }
+    : null;
   return mod.createNinsei({
     settlement: { chain: swap.settlement },
     xmrNetwork: swap.network,
     mode: "live",
     fetch: noService,
     storage: mod.memoryAdapter(),
+    ...(call ? { evmCall: call } : {}),
   });
 }
 
@@ -1268,7 +1293,7 @@ async function ethSend() {
     } else {
       request.halfLocker = material.half;
     }
-    const sent = await actionCore(swap).actions[kind](request, mod.evmWallet(wallet));
+    const sent = await actionCore(swap, wallet).actions[kind](request, mod.evmWallet(wallet));
     const hash = sent && sent.hash;
     if (typeof hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(hash)) throw pageFailure("hash");
     tx.hash = hash;
@@ -1387,6 +1412,8 @@ function ethExplorerLink(hash, row) {
 async function openSwap(row) {
   if (sending()) return false;
   if (!key) return say(keyErrorEl, "key.gone", {}, "wait");
+  // AN UNIDENTIFIED ORDER HAS NO HALF TO RETURN. The row already says why; a direct call must not reach fromOrder.
+  if (rowStateOf(row).state === "ambiguous") return false;
   closeSwap();
   const swap = (current = openedSwap(row));
   return step(() => readSwap(swap), openErrorEl);
@@ -1448,14 +1475,24 @@ async function readSwap(swap) {
   }
   if (!holds(swap)) return false;
   const address = material.address;
-  // The chain holds the locker's view point. On a buy that is the person's own, so the maker's view half is on no
-  // chain and only the scan can show it; on a sell the maker's point was checked against the key by fromOrder.
-  log(
-    t(row.side === "buy" ? "log.swap.address.unchecked" : "log.swap.address.checked", {
-      address,
-      escrow: row.swap.escrow,
-    }),
-  );
+  // THE PAYMENT INSTRUCTION IS THE SDK'S `paymentAddress`, NOT `address`. A key-found sale without the maker's
+  // DLEQ proof still has `address` for its claim and withdrawal, but it is not the place to send XMR.
+  const paymentAddress = material.paymentAddress === undefined ? address : material.paymentAddress;
+  swap.paymentAddress = paymentAddress;
+  if (paymentAddress) {
+    // The chain holds the locker's view point. On a buy that is the person's own, so the maker's view half is on no
+    // chain and only the scan can show it; on a sell the maker's point was checked against the key by fromOrder.
+    log(
+      t(row.side === "buy" ? "log.swap.address.unchecked" : "log.swap.address.checked", {
+        address: paymentAddress,
+        escrow: row.swap.escrow,
+      }),
+    );
+  } else {
+    // NO PAYMENT INSTRUCTION for an identified sale without the maker proof. The withdrawal still has its address
+    // in the plan below; this line only says why no payment address is shown.
+    log(t("log.swap.payment.none", { escrow: row.swap.escrow }), "wait");
+  }
   // THE START HEIGHT CAME WITH THE SEARCH (findSwaps). None is said with the SDK's reason, and the step asks for one.
   const startHeight = Number(row.swap.startHeight) > 0 ? Number(row.swap.startHeight) : null;
   if (startHeight) log(t("log.height.found", { height: n(startHeight), block: n(row.swap.blockNumber) }));
