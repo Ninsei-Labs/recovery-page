@@ -101,8 +101,8 @@ bun run build
 files, the wallet worker, two bundles and `build.json` with the version, the commit and a SHA-256 of every file. Nothing in `dist/`
 needs a build step on the host and nothing there is fetched from a CDN.
 
-The bundles are built from **exact** versions of `monero-ts` and `@ninsei-labs/sdk` (see
-`package.json`); the versions are not ranges on purpose - a page that handles spend keys should change
+The bundles are built from **exact** versions of `monero-ts` 0.11.23 and
+`@ninsei-labs/sdk` 0.65.1 (see `package.json`); the versions are not ranges on purpose - a page that handles spend keys should change
 only when someone changes it.
 
 `bun run serve` serves `dist/` with the page's headers, for looking at a change locally.

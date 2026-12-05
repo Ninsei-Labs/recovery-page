@@ -1,8 +1,8 @@
 {
   "name": "@ninsei-labs/recovery-page",
   "version": "0.4.6",
-  "commit": "209b0c4d5de3ccb8e6d8b12f7afb36394ab1eac2",
-  "builtAt": "2026-12-05T16:42:46.198Z",
+  "commit": "2d63e4fdaf32f61647672a0bf40682194b5616fc",
+  "builtAt": "2026-12-05T18:12:05.926Z",
   "files": [
     {
       "file": "monero.worker.js",
@@ -37,7 +37,7 @@
     {
       "file": "index.html",
       "bytes": 13842,
-      "sha256": "8033557b8198ac8e77cef1ac18aa917463d3aa5dc4207f08d69ab201c0f694f3"
+      "sha256": "2df5faa84c79f0308c65441d9808faf6e339fd9dba42a0160d466e8fcc4405e6"
     },
     {
       "file": "recovery.css",
@@ -82,7 +82,7 @@
     {
       "file": "lib/settlement.js",
       "bytes": 10179,
-      "sha256": "f0e4d1ad36e781af89cfda78d78cbd0ec2f4277d5e5ff9c190c300ec340f8b20"
+      "sha256": "6265e7ace9a56f83717e21e1a5d694e4a917ed99c90ab3129337a93973f71058"
     },
     {
       "file": "lib/withdrawal.js",
