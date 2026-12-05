@@ -67,7 +67,7 @@ const ends = (...list) => list.map(([name, to]) => [...RESULT[name], to]);
 async function search(page, words) {
   assert.ok(page.type("keyWords", words), "the words cannot be typed");
   await page.press("findSwaps").ended;
-  assert.match(page.text("keyCount"), /^\d+ swaps?$/, "the key's swaps");
+  assert.match(page.text("keyCount"), /^\d+ swaps?$/, "the key's swaps: " + page.log());
 }
 async function open(page, name) {
   const act = page.open(ETH[name]);

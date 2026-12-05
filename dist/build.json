@@ -1,23 +1,23 @@
 {
   "name": "@ninsei-labs/recovery-page",
   "version": "0.4.6",
-  "commit": "9734f1afd09581f26450d94babac6b91974e0c26",
-  "builtAt": "2026-12-05T10:17:48.654Z",
+  "commit": "209b0c4d5de3ccb8e6d8b12f7afb36394ab1eac2",
+  "builtAt": "2026-12-05T16:42:46.198Z",
   "files": [
     {
       "file": "monero.worker.js",
-      "bytes": 3669221,
-      "sha256": "a118abf560ecbba372fc41a0c41cef468feb4c5e3f732598d1316c4c06a78b84"
+      "bytes": 4257548,
+      "sha256": "86c886038c94f1e4aeb84f6f63a2a18f3ed9ab73c5e5a0d20ff15f7bc8f240a5"
     },
     {
       "file": "assets/vendors/monero/monero-ts-browser.js",
-      "bytes": 4030168,
-      "sha256": "f7dc8fd14c4a0d6c7035ef0a17e98bb348a54dd0866a45a1e09acf3db6dd1f06"
+      "bytes": 4619726,
+      "sha256": "6177f32d1267fba722bdae39acaab3f3099aea7eaba08ab4cb6574c9d5260f46"
     },
     {
       "file": "assets/vendors/sdk/sdk-browser.js",
-      "bytes": 1301448,
-      "sha256": "27418dba349d5b803134bb9dfbb2dd1e0c7444bbf2e767d867a6ec13b6c31698"
+      "bytes": 1376733,
+      "sha256": "5fe75aa305d90b151d4c6e8200322e31119741307d7bd88e9dd57209df75cf0f"
     },
     {
       "file": "locales/available.js",
@@ -26,8 +26,8 @@
     },
     {
       "file": "locales/en/index.js",
-      "bytes": 38078,
-      "sha256": "e605326631059188551f4662b5cb2b03f7dcf9db76e70e5ab148951e0d39200f"
+      "bytes": 38773,
+      "sha256": "6f76ac2079d9c5af719831fd10170e40086f98ba1b66b242a79433e15921f9a0"
     },
     {
       "file": "locales/index.js",
@@ -37,7 +37,7 @@
     {
       "file": "index.html",
       "bytes": 13842,
-      "sha256": "b62eba51b6c5442a150f45beede9503255373d102ad9124e5806087a1363fb1b"
+      "sha256": "8033557b8198ac8e77cef1ac18aa917463d3aa5dc4207f08d69ab201c0f694f3"
     },
     {
       "file": "recovery.css",
@@ -61,8 +61,8 @@
     },
     {
       "file": "THIRD_PARTY_NOTICES.txt",
-      "bytes": 491840,
-      "sha256": "39385b5b3b315f835474a11ca99676315dcd9fd9b29255e164e771b72ea3a7af"
+      "bytes": 473579,
+      "sha256": "392765f2e66fca2ccc526e981059e1392788cbea52502a2443cfa17f613b4129"
     },
     {
       "file": "lib/node.js",
@@ -71,23 +71,23 @@
     },
     {
       "file": "lib/reason.js",
-      "bytes": 2260,
-      "sha256": "80435ba77a92328c09d5f6951593aa801fb7bb596a9c0573effc2e7f56d85bb0"
+      "bytes": 2515,
+      "sha256": "48182720f9427977fb8a88ec7775602973483a26996fa3331de9fe75d536374b"
     },
     {
       "file": "lib/rows.js",
-      "bytes": 2312,
-      "sha256": "ae7d787abbdbb9c1c18d7ea24f297df0848e1264820981ada2e15b0e4ad56906"
+      "bytes": 2437,
+      "sha256": "1eee8088d51c17349800e3fbe274d3ea34e9af280442fbe60fc3da5b782adb69"
     },
     {
       "file": "lib/settlement.js",
-      "bytes": 16133,
-      "sha256": "6f64c215782bb1e36eb361058349f023acd6e92e8fade8a9ca44b89a73b2754b"
+      "bytes": 10179,
+      "sha256": "f0e4d1ad36e781af89cfda78d78cbd0ec2f4277d5e5ff9c190c300ec340f8b20"
     },
     {
       "file": "lib/withdrawal.js",
-      "bytes": 8080,
-      "sha256": "3853e5f989c7e912c1c6008aac7ce5a4afa9fb989688b8c69813f6cdab0c4ee2"
+      "bytes": 8691,
+      "sha256": "93583cd062a7ad5e44d81c84f409db5219235221aa933f34e537e10100866376"
     },
     {
       "file": "assets/fonts/chakra-petch-OFL.txt",
@@ -151,13 +151,13 @@
     },
     {
       "file": "recovery.js",
-      "bytes": 110000,
-      "sha256": "fd523a9b253ea6f3aa4a66df830555e4e9b12d438bd4ff275b9205e2e6481f05"
+      "bytes": 112174,
+      "sha256": "0c37bd853110e8a2209bc6449e5fb316519fb0fb1008e6801dd1f8324f8f72d4"
     },
     {
       "file": "diagnostics.js",
       "bytes": 19895,
-      "sha256": "565c4ae32a1cd6488c4ec12e55238ba88f022bed55d0abfe3513bcb02e7cccca"
+      "sha256": "56229e97eb13bd09b4679699513f9457b3da566eb7badc376eaf613d4b336327"
     }
   ]
 }

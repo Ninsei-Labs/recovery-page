@@ -141,6 +141,17 @@ export async function checkRows() {
     checkRow(row, "unknown", "unknown");
   }
   for (const found of [null, {}, { side: "provider" }]) assert.equal(sideOf(found), null);
+  // A KEY MATCH IS NOT AN IDENTITY: an unidentified sale has no action and names the factory reason. A direct
+  // reader must not turn the salt collision into a claim.
+  const unidentified = {
+    ...swap,
+    side: "claimer",
+    identified: false,
+    identifiedReason: "ambiguous-salt",
+    saltMatches: 2,
+  };
+  const blocked = checkRow({ swap: unidentified, side: "sell", status: open, net }, "ambiguous", "none");
+  assert.equal(blocked.params.reason, "ambiguous-salt", "an unidentified sale keeps the factory's reason");
   const hugeAmount = page.formatCoin({ native: { decimals: 18, symbol: "ETH" } }, "123456789012345678901234567890");
   assert.ok(hugeAmount.includes("123456789012.345678"), "a large amount must not be rounded through Number");
   for (const value of [undefined, null, "", -1, NaN, Infinity, 1_700_000_400_000]) {
@@ -173,7 +184,7 @@ export async function checkRows() {
     [[], one, [same, at("0x" + "cd".repeat(20))], [same, at("0x" + "cd".repeat(20))]],
   ])
     assert.deepEqual(newOrders(rows, net, swaps), expected);
-  assert.equal(rows, 39, "all boundary, terminal and unknown rows ran");
+  assert.equal(rows, 40, "all boundary, terminal, unknown and unidentified rows ran");
   return `${rows} row states and rendered actions, named recipients, real SDK deadline conversion`;
 }
 

@@ -59,6 +59,11 @@ export default {
       "This page saw this swap's transaction confirmed, but the chain's events show another end. The events are what counts: check again",
     "swap.check": "Check again",
     "swap.state.unknown": "The state of this swap could not be read from the chain. Search again in a minute",
+    "swap.state.ambiguous": "This swap cannot be opened: {reason}. Search again, or use the key that made it",
+    "swap.reason.ambiguous-salt": "more than one swap was found under one salt",
+    "swap.reason.not-read": "the factory's escrow read did not identify this swap",
+    "swap.reason.factory-read": "the factory did not answer for this swap's salt",
+    "swap.reason.salt-owner": "the factory named another escrow for this salt",
     "swap.action.withdraw": "Withdraw XMR",
     "swap.action.refund": "Refund ETH",
     "swap.action.claim": "Claim ETH",
@@ -330,6 +335,7 @@ export default {
     "reason.page.key-image": "the wallet lists an output without a key image",
     "reason.page.height": "the swap has no start block",
     "reason.page.node-read": "the node's read is incomplete",
+    "reason.logs": "the settlement chain could not be read completely",
     "log.key.refused": "the Ninsei key was refused: {words}",
     "log.key.searchFailed": "the swaps on {network} could not be searched: {words}",
     "log.key.unreadable":
@@ -349,6 +355,8 @@ export default {
       "swap {escrow}: its Monero address is {address}, from the key and the order; the maker's view half is the key's, checked on chain",
     "log.swap.address.unchecked":
       "swap {escrow}: its Monero address is {address}, from the key and the order; on a buy the maker's view point is on no chain, so only the scan can show the address is the one the maker paid",
+    "log.swap.payment.none":
+      "swap {escrow}: no payment address is shown because the maker's proof is not available; the claim and the withdrawal still use the order's address",
     "log.key.addressFailed": "the shared address could not be assembled from the key: {words}",
     "log.height.found":
       "the swap starts at Monero block {height}: the last block before its order (settlement block {block}) minus 60",

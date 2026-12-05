@@ -190,6 +190,21 @@ export async function checkFindSwaps() {
       });
       return [];
     },
+    // THE PAGE HANDS THE RPC LIST TO THE SDK. This fake keeps the wire visible without copying the SDK's range rules.
+    createSettlementLogReader({ rpcs, fetchImpl }) {
+      assert.deepEqual([...rpcs], [...SETTLEMENT["arbitrum-sepolia"].rpcs], "the page did not pass its RPC list");
+      assert.equal(typeof fetchImpl, "function", "the page did not pass fetch to the SDK reader");
+      return async (request) => {
+        const response = await fetchImpl(rpcs[0], {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getLogs", params: [request] }),
+        });
+        const body = await response.json();
+        if (!body || body.error) throw { code: "recovery-failed", params: { stage: "logs" } };
+        return body.result;
+      };
+    },
   };
   const fetch = async (_url, init) => {
     const request = JSON.parse(init.body);
@@ -202,6 +217,7 @@ export async function checkFindSwaps() {
     }
     fetches.push(request.method);
     if (request.method === "eth_blockNumber") return response("0x100");
+    if (request.method === "eth_call") return response("0x" + "00".repeat(32));
     if (request.method === "eth_getBlockByNumber") {
       blockReads.push(request);
       return response({ timestamp: "0x7b" });
@@ -235,6 +251,12 @@ export async function checkFindSwaps() {
   assert.equal(typeof findInput.moneroTip, "function", "the SDK must receive the node's tip reader");
   assert.equal(typeof findInput.moneroBlockTimestamp, "function", "the SDK must receive the block-time reader");
   assert.equal(typeof findInput.evmBlockTime, "function", "the SDK must receive the order's block-time reader");
+  assert.equal(typeof findInput.evmCall, "function", "the SDK must receive the factory's escrowBySalt reader");
+  assert.equal(
+    await findInput.evmCall({ to: chain, data: "0x" }),
+    "0x" + "00".repeat(32),
+    "the escrowBySalt reader must use the page's public eth_call seam",
+  );
   assert.ok(!("xmrNodes" in findInput), "the page must not hand findSwaps the SDK's own node reader");
   assert.equal(await findInput.evmBlockTime(100), 123, "the block-time reader must return the chain's timestamp");
   assert.equal(await findInput.moneroTip(), 99, "the tip reader must use get_info's height minus one");
@@ -248,8 +270,8 @@ export async function checkFindSwaps() {
   assert.equal(blockReads[0].params[0], "0xc8", "the block read must name the null-time order's block");
   assert.deepEqual(
     fetches,
-    ["eth_blockNumber", "eth_getBlockByNumber", "eth_getLogs", "eth_getBlockByNumber"],
-    "only the head, the two block times and the topic read are requested",
+    ["eth_blockNumber", "eth_getBlockByNumber", "eth_getLogs", "eth_call", "eth_getBlockByNumber"],
+    "only the head, the two block times, the topic read and the identity call are requested",
   );
   return "the search reads events without addresses, reuses a returned block time and reads a null time";
 }
@@ -274,6 +296,7 @@ const FIND_SWAPS_FIELDS = [
   "factories",
   "address",
   "evmLogs",
+  "evmCall",
   "fromBlock",
   "deploymentBlock",
   "toBlock",
@@ -395,6 +418,20 @@ export async function checkKeySearchRetry() {
         const answer = answers.events.length ? answers.events.shift() : [];
         if (answer instanceof Error) throw answer;
         return answer;
+      },
+      createSettlementLogReader({ rpcs, fetchImpl }) {
+        assert.deepEqual([...rpcs], [...SETTLEMENT["arbitrum-sepolia"].rpcs], "the page did not pass its RPC list");
+        assert.equal(typeof fetchImpl, "function", "the page did not pass fetch to the SDK reader");
+        return async (request) => {
+          const response = await fetchImpl(rpcs[0], {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getLogs", params: [request] }),
+          });
+          const body = await response.json();
+          if (!body || body.error) throw { code: "recovery-failed", params: { stage: "logs" } };
+          return body.result;
+        };
       },
       // The per-order reads of the facade: the search must not name the found escrows one by one.
       createNinsei: () => ({
