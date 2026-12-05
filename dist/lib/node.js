@@ -34,8 +34,8 @@ import { nameOf, pageFailure } from "./reason.js?v=0.4.6";
 export const STAGENET_NODE = "https://xmr-stagenet.ninsei.finance";
 export const NODES = Object.freeze([
   "https://xmr-node.cakewallet.com:18081",
-  "https://node.sethforprivacy.com",
-  "https://xmr.0xrpc.io",
+  "https://xmr.nodely.dev:18089",
+  "https://connect.xmr-node.org:443",
   STAGENET_NODE,
 ]);
 export const DEFAULT_NODE = NODES[0];

@@ -4109,7 +4109,7 @@ Source: jsonjoy-com/util
    limitations under the License.
 
 ====================================================================================================
-@ninsei-labs/sdk 0.65.0
+@ninsei-labs/sdk 0.65.1
 License: (MIT AND LGPL-3.0-only)
 Source: git+https://github.com/Ninsei-Labs/sdk.git
 

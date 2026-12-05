@@ -1,8 +1,8 @@
 {
   "name": "@ninsei-labs/recovery-page",
   "version": "0.4.6",
-  "commit": "9734f1afd09581f26450d94babac6b91974e0c26",
-  "builtAt": "2026-12-05T10:03:41.132Z",
+  "commit": "209b0c4d5de3ccb8e6d8b12f7afb36394ab1eac2",
+  "builtAt": "2026-12-05T16:42:46.198Z",
   "files": [
     {
       "file": "monero.worker.js",
@@ -16,8 +16,8 @@
     },
     {
       "file": "assets/vendors/sdk/sdk-browser.js",
-      "bytes": 1376553,
-      "sha256": "367cc3390cbdbfa24b6945cd793f00e096dfb1a394d38a73177f34d3c7fdb400"
+      "bytes": 1376733,
+      "sha256": "5fe75aa305d90b151d4c6e8200322e31119741307d7bd88e9dd57209df75cf0f"
     },
     {
       "file": "locales/available.js",
@@ -36,18 +36,18 @@
     },
     {
       "file": "index.html",
-      "bytes": 13837,
-      "sha256": "852639045d5908b0464733e27be15fa796835374de11aacb01fbeea394305bc0"
+      "bytes": 13842,
+      "sha256": "8033557b8198ac8e77cef1ac18aa917463d3aa5dc4207f08d69ab201c0f694f3"
     },
     {
       "file": "recovery.css",
-      "bytes": 33985,
-      "sha256": "d13be5a2121414a3fe401be7e02bb41191a754c97dcfaada38b133a71b73a5be"
+      "bytes": 34032,
+      "sha256": "23ca1512110f172311dffe2e395d1a5acb8ab9fd5672fbe446909c02832ec6d7"
     },
     {
       "file": "diagnostics.html",
-      "bytes": 3733,
-      "sha256": "8c90761ecacaf1bf655d2da5e89920b0068b706f4d013e4894b6168b832cefb5"
+      "bytes": 3738,
+      "sha256": "64b4bc525df202000be8534662ba991754912e777228ce9d89bd35f17eaba10e"
     },
     {
       "file": "favicon.svg",
@@ -62,12 +62,12 @@
     {
       "file": "THIRD_PARTY_NOTICES.txt",
       "bytes": 473579,
-      "sha256": "08059e1d9a8ca4f2f476a79831e38a514c81b7e64b89994192b201fe874475f1"
+      "sha256": "392765f2e66fca2ccc526e981059e1392788cbea52502a2443cfa17f613b4129"
     },
     {
       "file": "lib/node.js",
-      "bytes": 12147,
-      "sha256": "dfb50a401a7355c7d94c0fd8f8d12d2371722375162d6537a762e79487d88d65"
+      "bytes": 12156,
+      "sha256": "cba2faf498dd8cfad36df6075915f6d4fe48477d2c8edc1d0a298ae93476f797"
     },
     {
       "file": "lib/reason.js",
@@ -146,13 +146,13 @@
     },
     {
       "file": "_headers",
-      "bytes": 910,
-      "sha256": "fe442d079a39d3a1f01144d7f82bfabb230f87db86540208fca0457ee686888a"
+      "bytes": 915,
+      "sha256": "a8f6782c16a8c74833951ced1e2849cb9f47fa855228a9900be30dfe88db966d"
     },
     {
       "file": "recovery.js",
-      "bytes": 111391,
-      "sha256": "94aeb054ae3d7b236ef867813e826a521db855aa28ca332548625e310328337a"
+      "bytes": 112174,
+      "sha256": "0c37bd853110e8a2209bc6449e5fb316519fb0fb1008e6801dd1f8324f8f72d4"
     },
     {
       "file": "diagnostics.js",

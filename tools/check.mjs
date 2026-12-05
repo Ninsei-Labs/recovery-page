@@ -498,6 +498,11 @@ await check("a link or a value kept for the tab never gives the page a node outs
   return checkListedNodeOnly();
 });
 
+await check("opening the node list checks its rows, not only the chosen node", async () => {
+  const { checkNodeListOnOpen } = await import("./check-page.mjs");
+  return checkNodeListOnOpen();
+});
+
 // THE PASSWORD FIELD FOLLOWS THE SDK'S READING OF THE KEY FILE, so the page keeps no rule of its own that could
 // drift from the files the widget writes. Both kinds below are written by the installed SDK itself.
 await check("a key file's password is asked only when the SDK's reader stops at its passphrase stage", async () => {

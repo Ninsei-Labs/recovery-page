@@ -48,7 +48,7 @@ import { sideOf, deadlineOf, newOrders, orderId, swapStateOf, ethRecipient } fro
 // PATHS ARE RELATIVE: a domain root and a subdirectory must both work. The `?v=` hash is stamped by build/build.mjs.
 const BUNDLE = "./assets/vendors/monero/monero-ts-browser.js?v=6177f32d";
 const WORKER = "./monero.worker.js?v=86c88603";
-const SDK_BUNDLE = "./assets/vendors/sdk/sdk-browser.js?v=367cc339";
+const SDK_BUNDLE = "./assets/vendors/sdk/sdk-browser.js?v=5fe75aa3";
 // THIS PAGE TALKS TO NO SERVICE. The SDK's service routes (a height the app remembers, the revealed half's
 // fallback, the "withdrawn" mark) get this fetch, which answers "unavailable" without a request: the height comes
 // from the chain or the person, the half from the chain, and a withdrawal needs nobody told. So only the Monero
@@ -590,6 +590,14 @@ async function checkNode() {
   const probe = await core.probeMoneroNode({ url });
   if (!stands()) return false;
   nodeAnswer = probe.ok ? { url, network: probe.network || null } : null;
+  // THE CHOSEN ROW SHOWS THE PREFLIGHT'S ANSWER UNTIL THE LIST'S OWN PING REPLACES IT. This gives a failed chosen node
+  // its reason in the list at once, not a stale "checking"; opening the list still probes every row, so this is not a
+  // promise that the preflight saves a second get_info.
+  const checked = rowFor(url);
+  if (checked) {
+    checked.answer = probe;
+    drawRows();
+  }
   if (!probe.ok) {
     // THE REASON IN THE NODE LIST'S OWN WORDS (nodeVerdict), with the node's name.
     const verdict = nodeVerdict(probe, null);
@@ -2276,6 +2284,9 @@ function setPanel(open) {
   nodePanel.hidden = !open;
   nodeChangeBtn.setAttribute("aria-expanded", String(open));
   drawCurrent();
+  // THE LIST IS CHECKED WHEN IT IS SHOWN. Opening it is the person asking which node to use; asking four rows at once
+  // is bounded by one ping each, and a closed list sends nothing. The chosen node is also updated by checkNode below.
+  if (open && listed.every((row) => row.el)) void pingRows(listed);
 }
 nodeChangeBtn.addEventListener("click", () => setPanel(!panelOpen));
 
@@ -2291,8 +2302,16 @@ function drawCurrent() {
 const RECHECK_AFTER_MS = 60_000;
 
 // ONE ENTRY PER ROW: the listed nodes in list order. `answer` is the faster of two probeMoneroNode results, null
-// while the page is asking; `ask` numbers the requests, so an answer to an older round is dropped.
-const listed = NODES.map((url) => ({ url, network: nodeNetworkOf(url), answer: null, ask: 0, el: null, radio: null }));
+// while the page is asking, and "unchecked" until the list is opened. `ask` numbers the requests, so an answer to an
+// older round is dropped.
+const listed = NODES.map((url) => ({
+  url,
+  network: nodeNetworkOf(url),
+  answer: { ok: false, why: "unchecked" },
+  ask: 0,
+  el: null,
+  radio: null,
+}));
 let note = null; // [key, params] of the line under the list
 
 function nodeLocked() {

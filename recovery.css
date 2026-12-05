@@ -546,6 +546,9 @@ input[type="file"]:hover::file-selector-button {
   color: var(--text);
   overflow-wrap: anywhere;
 }
+.node-name .node-label {
+  margin-left: 4px;
+}
 .node-why {
   font: 400 var(--m11)/1.4 var(--mono);
   letter-spacing: 0.02em;
