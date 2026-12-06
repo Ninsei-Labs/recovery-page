@@ -11,7 +11,7 @@ You need:
 - a DNS name of its own such as `xmr.example.com` and a TLS certificate for it;
 - nginx on that host, or any proxy that can send the headers below.
 
-The page itself may live anywhere. Your copy of the page lists this name in `NODES` in `lib/node.js`:
+The page itself may live anywhere. Your copy of the page lists this name in `MONERO_NODES` in `lib/node.js`:
 the page uses no node it does not list.
 
 ## What the proxy forwards
@@ -172,7 +172,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' -X POST \
   -H 'content-type: application/octet-stream' --data-binary ''
 ```
 
-Then add `"https://xmr.example.com"` to `NODES` in `lib/node.js` of your copy (first, to make it the
+Then add `{ network: "mainnet", url: "https://xmr.example.com", ours: true }` to `MONERO_NODES` in `lib/node.js` of your copy (first, to make it the
 default), run `bun run build`, and serve the new `dist/`. The build writes the page's policy with your node
 in it (`dist/_headers`, and the Bun servers send the same); for nginx, copy that policy line into the server
 block. Its row turns green when the node answers on

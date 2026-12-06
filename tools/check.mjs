@@ -69,6 +69,8 @@ const LIB = (await readdir(join(ROOT, "lib")))
 // --- 1. the node address ----------------------------------------------------------------
 const {
   NODES,
+  MONERO_NODES,
+  ownNode,
   DEFAULT_NODE,
   STAGENET_NODE,
   isListedNode,
@@ -144,6 +146,7 @@ await check("the node can be set to a listed node only", () => {
     `${DEFAULT_NODE}/`,
     DEFAULT_NODE.toUpperCase(),
     `${STAGENET_NODE}/json_rpc`,
+    "https://stagenet.xmr.kernal.eu:38089",
     "",
     null,
   ];
@@ -1371,7 +1374,9 @@ await check(
     // THE NODE FOR A SWAP: in this process the chosen node is the module's default (no link, no tab choice). On the
     // swap's network it is used; otherwise a stagenet swap takes the project's stagenet node and a mainnet one none.
     assert.equal(nodeFor("mainnet", "mainnet"), DEFAULT_NODE);
-    assert.equal(nodeFor("stagenet", "stagenet"), DEFAULT_NODE);
+    assert.equal(nodeFor("stagenet", "stagenet"), STAGENET_NODE);
+    assert.equal(ownNode("mainnet"), undefined);
+    assert.equal(ownNode("stagenet").url, STAGENET_NODE);
     assert.equal(nodeFor("stagenet", "mainnet"), STAGENET_NODE);
     assert.equal(nodeFor("mainnet", "stagenet"), null);
   },
@@ -1716,7 +1721,7 @@ await check("connect-src allows this origin, every listed node and settlement RP
   const metaOf = async (page) =>
     (/<meta http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(await readFile(join(DIST, page), "utf8")) ||
       [])[1];
-  const called = [...NODES, ...Object.values(SETTLEMENT).flatMap((chain) => chain.rpcs)];
+  const called = [...MONERO_NODES.map((node) => node.url), ...Object.values(SETTLEMENT).flatMap((chain) => chain.rpcs)];
   assert.ok(NODES.length >= 3 && called.length > NODES.length, `${called.length} hosts called`);
   const nginx = await read("deploy/nginx.conf");
   const headers = await readFile(join(DIST, "_headers"), "utf8");

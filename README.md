@@ -75,14 +75,14 @@ Two conditions apply in a browser:
    send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, the page
    reports it in the diagnostics and nothing changes. A CORS-passing answer also passes `require-corp`.
 
-The page lists public community nodes that pass CORS in a browser, and uses no other node: the page
+The page lists wallet nodes by network. The marked Ninsei node is the default for stagenet swaps. A separate stagenet witness is allowed only for the SDK's independent arrival read. The wallet uses only a selectable node: the page
 holds the twelve words, so no link and no field can point it elsewhere. It opens on the first listed node
 without probing any node; when a search begins or a person chooses a row, that node is asked for
 `get_info`, and a row shows its state and round trip once checked. Those requests tell a listed node
 only that a visitor asked for its height. A person can pick another row, and that choice is remembered
 for the tab. Once a wallet exists the choice is locked until the wallet is forgotten.
 
-To use a node of your own, serve your own copy of the page with that node in `NODES` in `lib/node.js`,
+To use a node of your own, serve your own copy of the page with that node in `MONERO_NODES` in `lib/node.js`,
 and build it: the page's policy is built from that list, so the browser lets the page reach your node and no
 other host (see Hosting). A node behind an HTTPS proxy is enough; `deploy/xmr-proxy.conf` has the block and
 `deploy/own-node.md` walks through the setup, including a public fallback and the exact headers.

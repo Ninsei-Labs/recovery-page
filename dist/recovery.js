@@ -20,7 +20,7 @@ import { t, n, d, init as initLocale } from "./locales/index.js?v=0.4.7";
 import {
   NODES,
   DEFAULT_NODE,
-  STAGENET_NODE,
+  ownNode,
   nodeUrl,
   nodeSource,
   setNodeUrl,
@@ -204,7 +204,8 @@ const sending = () => Boolean(current && current.transfer && current.transfer.gi
 const looksLikeXmrAddress = (text) => /^[1-9A-HJ-NP-Za-km-z]{95}$|^[1-9A-HJ-NP-Za-km-z]{106}$/.test(text);
 const wordCount = () => keyWordsInput.value.trim().split(/\s+/).filter(Boolean).length;
 const currentState = () => (current ? moneyState(current) : null);
-const nodeNetwork = () => (nodeAnswer && nodeAnswer.url === nodeUrl() ? nodeAnswer.network : null);
+const selectedNode = () => current?.node ?? nodeUrl();
+const nodeNetwork = () => (nodeAnswer && nodeAnswer.url === selectedNode() ? nodeAnswer.network : null);
 // THE SDK'S DEADLINE CONVERSION IS LOADED ASYNCHRONOUSLY. The row rules live in lib/rows.js; this binding supplies
 // the converter once the bundle is present, without moving the decision back into the page.
 const rowStateOf = (row) => swapStateOf(settled(row), { msFromOrderSeconds: mod && mod.msFromOrderSeconds });
@@ -567,9 +568,9 @@ async function loadWallet() {
 // or name the network once another node is chosen, or once the same node was asked again.
 let nodeAsk = 0;
 async function checkNode() {
-  const url = nodeUrl();
+  const url = selectedNode();
   const ask = ++nodeAsk;
-  const stands = () => ask === nodeAsk && nodeUrl() === url;
+  const stands = () => ask === nodeAsk && selectedNode() === url;
   setCheck("node", "wait");
   if (!url) {
     setCheck("node", "bad", () => t("preflight.fail.noNode"));
@@ -1144,6 +1145,7 @@ function drawEth() {
     ethRecipientEl.textContent = t("eth.recipient", { address: ethRecipient(row, material) });
     drawInfo(ethFactsEl, [
       ["info.swap", material.escrow],
+      ["page.node.h", nodeHost(selectedNode())],
       ["eth.kind.label", t("eth.kind." + material.kind)],
       ["info.amount.order", formatCoin(row.net, material.expect.amount)],
       ["eth.recipient.label", ethRecipient(row, material)],
@@ -1429,6 +1431,9 @@ async function openSwap(row) {
 async function readSwap(swap) {
   const { row } = swap;
   stepSwap.hidden = false;
+  swap.node = nodeNetworkOf(nodeUrl()) === swap.network ? nodeUrl() : (ownNode(swap.network)?.url ?? null);
+  markChoice(selectedNode());
+  drawCurrent();
   const openState = rowStateOf(row);
   if (openState.action === "refund" || openState.action === "claim") {
     // THE ETH PATH NEEDS NO MONERO NODE, NO WALLET SCAN AND NO START HEIGHT. It stops at this block.
@@ -1447,17 +1452,8 @@ async function readSwap(swap) {
   swapInfoEl.hidden = true;
   drawSwaps();
   stepSwap.scrollIntoView({ block: "nearest" });
-  // A TESTNET SWAP NEEDS A STAGENET NODE. If the current pick is on another network, the project's stagenet node is
-  // chosen; the withdrawal still refuses a node of another network instead of scanning the wrong chain.
-  if (swap.network === "stagenet" && nodeNetwork() !== "stagenet" && !nodeLocked()) {
-    setNodeUrl(STAGENET_NODE, { remember: false, by: "pick" });
-    markChoice(nodeUrl());
-    try {
-      await checkNode();
-      drawCurrent();
-    } catch {
-      /* the withdrawal names the node failure */
-    }
+  if (swap.node && nodeNetwork() !== swap.network && ownNode(swap.network)?.url === swap.node) {
+    await checkNode();
   }
   if (!holds(swap)) return false;
   swap.core = await newFacade(swap.settlement, swap.network);
@@ -1553,6 +1549,7 @@ function drawMoney() {
   const { row } = current;
   const rows = [
     ["info.swap", row.swap.escrow],
+    ["page.node.h", nodeHost(selectedNode())],
     ["info.side", () => t(row.side === "buy" ? "value.side.buy" : "value.side.sell")],
     ["info.amount.order", () => coinAmount(row)],
     ["info.date", () => (row.time ? d(row.time * 1000) : t("swap.date.unknown"))],
@@ -1652,7 +1649,12 @@ async function withdraw() {
   // THE NODE AND THE SWAP MUST BE ON ONE NETWORK: a stagenet swap against a mainnet node finds nothing and would look
   // like an empty wallet. The node and the height are the ones chosen now, and both are closed until this ends: what
   // the page shows is what the wallet reads.
-  const from = { node: nodeUrl(), height: selectedHeight(swap) };
+  const from = { node: selectedNode(), height: selectedHeight(swap) };
+  // Returning from another network can restore a node whose preflight was superseded.
+  if (!nodeNetwork() && from.node !== nodeAnswer?.url && nodeNetworkOf(from.node) === swap.network) {
+    await checkNode();
+    if (!holds(swap) || from.node !== selectedNode()) return false;
+  }
   const answered = nodeNetwork();
   if (!answered) return say(withdrawErrorEl, "flow.err.noNode");
   if (answered !== swap.network)
@@ -1857,6 +1859,7 @@ async function syncWallet(swap, { node, height }) {
     restored = await swap.core.sweep.restore({ wallet: adapter, fromHeight: height, scanBack: 10 });
   } catch (e) {
     if (holds(swap)) log(t("log.rescan.failed", { why: reason(e) }), "bad");
+    if (swap.adapter === adapter) await closeWallet(swap);
     return "flow.err.sync";
   } finally {
     clearInterval(ticker);
@@ -2229,6 +2232,7 @@ function closeSwap(why = "left") {
   if (!swap) return;
   dropTransfer(swap, why);
   current = null;
+  markChoice(nodeUrl());
   leaveSwap(swap);
   stepSwap.hidden = true;
   stepTransfer.hidden = true;
@@ -2291,7 +2295,7 @@ function setPanel(open) {
 nodeChangeBtn.addEventListener("click", () => setPanel(!panelOpen));
 
 function drawCurrent() {
-  const url = nodeUrl();
+  const url = selectedNode();
   const row = url ? rowFor(url) : null;
   const ms = row && row.answer && row.answer.ok ? " · " + t("node.ms", { ms: n(row.answer.ms) }) : "";
   nodeCurrentEl.textContent = url ? nodeHost(url) + ms : t("node.current.none");
@@ -2352,7 +2356,13 @@ function buildRows() {
         h("span", { class: "node-text" }, [
           h("span", { class: "node-name" }, [
             h("span", { class: "node-host", text: nodeHost(row.url) }),
-            h("span", { class: "node-label", text: "· " + t("node.badge." + row.network) }),
+            h("span", {
+              class: "node-label",
+              text:
+                "· " +
+                t("node.badge." + row.network) +
+                (ownNode(row.network)?.url === row.url ? " · " + t("node.badge.ours") : ""),
+            }),
           ]),
           h("span", { class: "node-why" }),
         ]),
@@ -2402,7 +2412,7 @@ function updateNodeLock() {
 
 // THE RADIOS SHOW THE MODULE'S CHOICE.
 function markChoice(url) {
-  for (const row of listed) row.radio.checked = row.url === url;
+  for (const row of listed) if (row.radio) row.radio.checked = row.url === url;
 }
 
 async function pingRows(rows) {
@@ -2431,11 +2441,16 @@ async function pingRows(rows) {
 
 function chooseListed(url) {
   if (nodeLocked()) {
-    markChoice(nodeUrl());
+    markChoice(selectedNode());
     drawNote();
     return;
   }
-  setNodeUrl(url);
+  if (!setNodeUrl(url)) return;
+  if (current) {
+    current.node = url;
+    if (current.plan) drawMoney();
+    if (current.eth) drawEth();
+  }
   markChoice(url);
   note = null;
   drawNote();
@@ -2456,13 +2471,13 @@ document.addEventListener("visibilitychange", () => {
 });
 
 async function recheck() {
-  const before = stateOf(nodeUrl());
+  const before = stateOf(selectedNode());
   // ONLY THE CHOSEN NODE IS ASKED AGAIN. Probing every listed node on a tab return tells three unrelated operators
   // the visitor is back, and the choice itself does not need their answers.
-  const row = rowFor(nodeUrl());
+  const row = rowFor(selectedNode());
   if (row) await pingRows([row]);
   if (nodeLocked()) return;
-  if (stateOf(nodeUrl()) !== before) checkEnvironment();
+  if (stateOf(selectedNode()) !== before) checkEnvironment();
 }
 
 // THE FIRST CHOICE: this tab's earlier choice is taken at once; otherwise the default listed node is used WITHOUT

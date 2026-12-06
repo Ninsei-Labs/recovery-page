@@ -1,8 +1,8 @@
 {
   "name": "@ninsei-labs/recovery-page",
   "version": "0.4.7",
-  "commit": "6b9c181174204b4359637ba3326ee79edda82075",
-  "builtAt": "2026-12-06T11:46:02.767Z",
+  "commit": "05e3ec7f291fe274b663f3d5d651c55a045d244d",
+  "builtAt": "2026-12-06T16:01:11.259Z",
   "files": [
     {
       "file": "monero.worker.js",
@@ -26,8 +26,8 @@
     },
     {
       "file": "locales/en/index.js",
-      "bytes": 38773,
-      "sha256": "6f76ac2079d9c5af719831fd10170e40086f98ba1b66b242a79433e15921f9a0"
+      "bytes": 38797,
+      "sha256": "19ddd50dcb736ae2f071d83909d05cc5b29bd2a3b29f35d9b3335e14c4775587"
     },
     {
       "file": "locales/index.js",
@@ -36,8 +36,8 @@
     },
     {
       "file": "index.html",
-      "bytes": 13842,
-      "sha256": "9b66369ebf20520c1e2c3dfd3aa0dc1ff6a13c2e44cb4d29a570ddb7f444419b"
+      "bytes": 13879,
+      "sha256": "40b4db83aea5525b5de778d0721444894a750749b4ad2ebc722b0524697a09b4"
     },
     {
       "file": "recovery.css",
@@ -46,8 +46,8 @@
     },
     {
       "file": "diagnostics.html",
-      "bytes": 3738,
-      "sha256": "eb6f732a638375311186aa227fb9a1b6e409b2293531491936b7ad4269f34c3e"
+      "bytes": 3775,
+      "sha256": "dc18c599af3e65d1adc0d7e689af81074380079ffccecea565d02c7922b91d9a"
     },
     {
       "file": "favicon.svg",
@@ -66,8 +66,8 @@
     },
     {
       "file": "lib/node.js",
-      "bytes": 12156,
-      "sha256": "49a83b7b0dd8e4236653c1aaf8fcc9dec402331dd0b1df7c044e30535d5fa0a7"
+      "bytes": 11686,
+      "sha256": "8355580dd25b1d63711425a694266f7a4b0bbeb14216bfcc0b39b1a38ce582bc"
     },
     {
       "file": "lib/reason.js",
@@ -146,13 +146,13 @@
     },
     {
       "file": "_headers",
-      "bytes": 915,
-      "sha256": "a8f6782c16a8c74833951ced1e2849cb9f47fa855228a9900be30dfe88db966d"
+      "bytes": 952,
+      "sha256": "678e5c7d93dd23985e113f6d217115874c32c02c41a5af21b146bdef32cb2e92"
     },
     {
       "file": "recovery.js",
-      "bytes": 112174,
-      "sha256": "27fd83e7a74a6681cdd59addb870c044012fdaf4b5fb8baca6f614f288d33c69"
+      "bytes": 112790,
+      "sha256": "a4dfed4c650f1b53a1506059e07b40588e2c01c3e4af38abaa207bfac1d7c455"
     },
     {
       "file": "diagnostics.js",

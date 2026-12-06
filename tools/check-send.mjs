@@ -1057,6 +1057,9 @@ export async function checkPreflight() {
 
   await opened.page.startNode();
   opened.page.chooseListed("https://node.example");
+  assert.equal(probes, 0, "an unlisted node receives no request");
+  assert.match(opened.page.__text("nodeList"), /node.badge.ours/, "the picker identifies our node");
+  opened.page.chooseListed("https://xmr.nodely.dev:18089");
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(probes, 1, "picking a node asks that node, not the wallet again");
   assert.equal(loads, 1, "picking a node does not load the wallet again");
