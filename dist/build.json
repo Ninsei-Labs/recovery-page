@@ -1,8 +1,8 @@
 {
   "name": "@ninsei-labs/recovery-page",
   "version": "0.4.7",
-  "commit": "79de4c1ea0db939e9f19d84a8617f3b786a42a51",
-  "builtAt": "2026-12-06T16:11:29.937Z",
+  "commit": "8bc34d764db73f40c31b70a18976fe1ef07853b1",
+  "builtAt": "2026-12-06T16:11:36.740Z",
   "files": [
     {
       "file": "monero.worker.js",
@@ -16,8 +16,8 @@
     },
     {
       "file": "assets/vendors/sdk/sdk-browser.js",
-      "bytes": 1376733,
-      "sha256": "5fe75aa305d90b151d4c6e8200322e31119741307d7bd88e9dd57209df75cf0f"
+      "bytes": 1376754,
+      "sha256": "a54eda4d00d9445a28102855fbe53c7b0719810ead054766eab0902b870312db"
     },
     {
       "file": "locales/available.js",
@@ -26,8 +26,8 @@
     },
     {
       "file": "locales/en/index.js",
-      "bytes": 39542,
-      "sha256": "e0248b70343cb9552b6e4b5729bd07ba51f27aad444d0fda32b647e26c0252d5"
+      "bytes": 39675,
+      "sha256": "e6abbd2ac006dcfa9bb87733d13830dbacc1b167d370aa012c4e372c595de65c"
     },
     {
       "file": "locales/index.js",
@@ -37,7 +37,7 @@
     {
       "file": "index.html",
       "bytes": 13879,
-      "sha256": "318f0e132489d7ab364ed53a60cc4eaeb0c3d3306b80539618b8bc22f7fc3929"
+      "sha256": "8f1219780b8f7eebfd59137c1d10bc8a72eb1f5ef3870fc3b46b51f2fb2bb963"
     },
     {
       "file": "recovery.css",
@@ -66,8 +66,8 @@
     },
     {
       "file": "lib/node.js",
-      "bytes": 11686,
-      "sha256": "8355580dd25b1d63711425a694266f7a4b0bbeb14216bfcc0b39b1a38ce582bc"
+      "bytes": 11965,
+      "sha256": "7773688dc1bd4004a28dda98bfa77f7f80af6f137538fc309c24890b00d97bd9"
     },
     {
       "file": "lib/reason.js",
@@ -76,8 +76,8 @@
     },
     {
       "file": "lib/rows.js",
-      "bytes": 2437,
-      "sha256": "82c94b092cbcff48cd3582f26a46389352d52675c6797699b1584f22dcab1f84"
+      "bytes": 2356,
+      "sha256": "5128b419ba9088f36b4fa7642bade0ba0419b595a6c08e9541ccc3f248f1b354"
     },
     {
       "file": "lib/settlement.js",
@@ -86,8 +86,8 @@
     },
     {
       "file": "lib/withdrawal.js",
-      "bytes": 8247,
-      "sha256": "a200f7b1cb4452c24ca53c495d8d27d47b708ccc346809eafc6c561db8e5c9c6"
+      "bytes": 6705,
+      "sha256": "c5d339f2237e444c87c4816a873039fb6ba7d74e69b586568b5216b462686953"
     },
     {
       "file": "assets/fonts/chakra-petch-OFL.txt",
@@ -151,8 +151,8 @@
     },
     {
       "file": "recovery.js",
-      "bytes": 119347,
-      "sha256": "6035401b3d65a77aca6cb7f678f1d00b7f352ae24eb049267f4fef48678657ea"
+      "bytes": 123439,
+      "sha256": "69cf7da64a4f15f7194d2339bdeeb60e81564696a68be55619dc8fb28ecc707e"
     },
     {
       "file": "diagnostics.js",

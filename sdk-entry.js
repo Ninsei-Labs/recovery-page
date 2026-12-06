@@ -6,7 +6,7 @@
 // NAMES ARE PACKAGE ENTRY SPECIFIERS (its exports map), never paths inside it: not promised, and they break on
 // any file move (tools/check-sweep-sdk-only.mjs guards this). NOT HERE: nothing copied into sweep/lib, and the
 // "code -> words" dictionary stays with the page ON PURPOSE: the package holds no human texts.
-export { createNinsei, ERROR_META } from "@ninsei-labs/sdk";
+export { createNinsei, actionDecision, ERROR_META } from "@ninsei-labs/sdk";
 // XMR AMOUNTS: twelve decimals and BigInt. No arithmetic of its own, only formatXmr/parseXmr. An order's deadline
 // is in seconds on chain; msFromOrderSeconds is the one conversion, and it refuses a value of the wrong scale.
 export { formatXmr, parseXmr, msFromOrderSeconds } from "@ninsei-labs/sdk/core";

@@ -1,9 +1,118 @@
 // Run the page's node, key-file, search and swap-opening paths. These checks replace source regexes: the page module
 // is bundled in memory and driven with a small DOM and fake SDK/chain seams, so a correct-looking string cannot pass.
 import assert from "node:assert/strict";
-import { DEFAULT_NODE, NODES } from "../lib/node.js";
+import { DEFAULT_NODE, NODES, STAGENET_NODE } from "../lib/node.js";
 import { SETTLEMENT } from "../lib/settlement.js";
 import { address, fakeCore, pageBundle, row } from "./check-send.mjs";
+
+import { actionDecision } from "@ninsei-labs/sdk";
+
+export async function checkUnmarkedNetwork() {
+  const net = { ...row.net, id: "arbitrum", monero: "mainnet", chainId: 42161 };
+  const now = 1_795_176_000;
+  let walletChainId = net.chainId;
+  const cuts = [];
+  const decisions = [];
+  const refunds = [];
+  const requests = [];
+  const funding = [];
+  const status = { isFunded: true, isClaimed: false, isRefunded: false, isReady: false };
+  const order = {
+    ...row,
+    net,
+    status,
+    swap: { ...row.swap, t1: now + 1500, readyBy: now + 400, startHeight: 3, xmrAmount: "300000000000" },
+  };
+  const material = {
+    kind: "refund",
+    escrow: order.swap.escrow,
+    expect: { chainId: net.chainId, locker: "locker", amount: "1000" },
+    half: "test-half",
+  };
+  const core = fakeCore({ fromOrderResult: material });
+  core.order = {
+    read: async () => {
+      cuts.push(1);
+      return { status, ready: false, readyBy: order.swap.readyBy, t1: order.swap.t1, block: { timestamp: now } };
+    },
+  };
+  core.swaps.verifyArrival = async (req) => {
+    funding.push(req);
+    throw Error("unmarked node");
+  };
+  core.actions = {
+    refund: async (req) => {
+      refunds.push(req);
+      throw Error("stopped at SDK send");
+    },
+  };
+  const { page, elements, window } = await pageBundle({
+    rowSdk: {
+      probeMoneroNode: async ({ url }) => ({
+        ok: true,
+        network: url === STAGENET_NODE ? "stagenet" : "mainnet",
+        height: 100,
+        synchronized: true,
+      }),
+      actionDecision: (req) => {
+        decisions.push(req);
+        return actionDecision(req);
+      },
+      evmWallet: () => ({ connect: async () => {}, chainId: async () => walletChainId, address: async () => "locker" }),
+    },
+    context: {
+      Date: { now: () => now * 1000 },
+      fetch: async (url) => {
+        requests.push(url);
+        throw Error("unexpected request");
+      },
+    },
+  });
+  page.facades.set("arbitrum/mainnet", core);
+  page.__seed({ key: { mnemonic: "synthetic", fingerprint: "fp" }, nodeNetwork: "mainnet" });
+  window.ethereum = { request: async () => net.chainId };
+  assert.equal(await page.openSwap(order), true);
+  assert.equal(cuts.length, 0, "an opened live swap asked for a public cut");
+  await elements.get("ethConnect").listeners.click();
+  assert.equal(elements.get("ethConfirm").hidden, false, "unknown payment in the warning window permits a refund");
+  assert.equal(refunds.length, 0, "connection sent a transaction");
+  await elements.get("ethSend").listeners.click();
+  assert.equal(cuts.length, 2, "Connect and Confirm each need a fresh cut");
+  assert.ok(
+    decisions.length >= 2 && decisions.every((d) => d.requiredOperators === 3 && d.arrival === null),
+    "mainnet decision needs three operators",
+  );
+  assert.equal(refunds.length, 1);
+  assert.equal(refunds[0].requiredOperators, 3, "mainnet refund needs three operators");
+  assert.equal(refunds[0].arrival, null);
+  assert.deepEqual(funding, [], "the unmarked node received an arrival check");
+
+  page.facades.set("arbitrum/mainnet", fakeCore());
+  assert.equal(await page.openSwap({ ...order, status: { ...status, isClaimed: true } }), true);
+  assert.equal(elements.get("moneyHead").hidden, true, "the wallet has not scanned mainnet");
+  assert.equal(elements.get("stepTransfer").hidden, false, "the destination must still be usable");
+  assert.deepEqual(requests, [], "opening an unmarked-node swap asked for Monero data");
+  const stage = { ...row.net, id: "arbitrum-sepolia", monero: "stagenet", chainId: 421614 };
+  walletChainId = material.expect.chainId = stage.chainId;
+  page.facades.set("arbitrum-sepolia/stagenet", core);
+  assert.equal(await page.openSwap({ ...order, net: stage }), true);
+  page.chooseListed(DEFAULT_NODE);
+  assert.equal(page.__swap().node, DEFAULT_NODE, "another wallet node is selected for the opened swap");
+  await elements.get("ethConnect").listeners.click();
+  assert.equal(funding.length, 1, "stagenet needs an independent arrival read with another wallet node selected");
+  assert.deepEqual(
+    Array.from(funding[0].nodes, (n) => n.url),
+    ["https://xmr-stagenet.ninsei.finance", "https://stagenet.xmr.kernal.eu:38089"],
+    "verifyArrival needs our node first and the independent witness second",
+  );
+  page.chooseListed(STAGENET_NODE);
+  await page.openSwap({ ...order, status: { ...status, isClaimed: true } });
+  assert.equal(page.__swap().node, null, "an unmarked network must not choose another wallet node");
+  page.__seed({ nodeNetwork: "stagenet", dest: address });
+  await page.withdraw();
+  assert.equal(page.__state().withdrawText, "flow.err.networks", "a mismatched tab node refuses withdrawal");
+  return "mainnet quorum and protective refund, stagenet primary and witness independent of wallet choice";
+}
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -341,7 +450,7 @@ export async function checkKeySearchRetry() {
   ];
   // What the list shows for those two swaps: with their events read, or unknown while they cannot be read.
   const rows = (network, read) => [
-    { network, amount: "swap.amount(amount=0.25, symbol=ETH)", action: read ? "later" : "unknown" },
+    { network, amount: "swap.amount(amount=0.25, symbol=ETH)", action: read ? "open" : "unknown" },
     { network, amount: "swap.amount(amount=1.5, symbol=ETH)", action: read ? "withdraw" : "unknown" },
   ];
 

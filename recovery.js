@@ -21,6 +21,8 @@ import {
   NODES,
   DEFAULT_NODE,
   ownNode,
+  arrivalNodes,
+  REQUIRED_OPERATORS,
   nodeUrl,
   nodeSource,
   setNodeUrl,
@@ -36,16 +38,16 @@ import {
 import { keyNetworks, settlementOf, evmCall, evmBlockNumber, evmBlockTime } from "./lib/settlement.js";
 import { nameOf, pageFailure, reasonOf, txIds } from "./lib/reason.js";
 import {
-  swapState,
   walletState,
   recoveryState,
   XMR_CONFIRMATIONS,
+  SALE_AMOUNT_RULE,
   statusFromEvents,
   scanStartHeight,
   tipHeaderHeight,
   tipTrusted as tipIsTrusted,
 } from "./lib/withdrawal.js";
-import { sideOf, deadlineOf, newOrders, orderId, swapStateOf, ethRecipient } from "./lib/rows.js";
+import { sideOf, deadlineOf, readyByOf, newOrders, orderId, swapStateOf, ethRecipient } from "./lib/rows.js";
 
 // PATHS ARE RELATIVE: a domain root and a subdirectory must both work. The `?v=` hash is stamped by build/build.mjs.
 const BUNDLE = "./assets/vendors/monero/monero-ts-browser.js?v=__V_MONERO__";
@@ -1007,21 +1009,18 @@ function swapRow(row) {
     ...(state.params.reason ? { reason: t("swap.reason." + state.params.reason) } : {}),
   };
   let action;
-  if (state.action === "withdraw" || state.action === "refund" || state.action === "claim") {
+  if (state.action === "withdraw" || state.action === "open") {
     action = h("button", {
       type: "button",
       class: current && current.row === row ? "small ready" : "small",
-      text: t("swap.action." + (state.action === "withdraw" ? "open" : state.action)),
+      text: t("swap.action.open"),
     });
     action.disabled = sending();
     action.addEventListener("click", () => openSwap(row));
   } else {
     action = h("span", {
       class: "swap-action",
-      text:
-        state.action === "later" && row.side === "sell"
-          ? t("swap.action.sell.later", { deadline: state.params.deadline ? d(state.params.deadline) : "" })
-          : t("swap.action." + state.action, params),
+      text: t("swap.action." + state.action, params),
     });
   }
   return h(
@@ -1077,23 +1076,73 @@ function injectedProvider() {
 // THE ACTION FACADE HAS NO CHAIN READ OF ITS OWN, so the SDK's slot check and clock read through the wallet that will
 // send; the page's public RPC here would let the check and the signature see two different chains.
 function actionCore(swap, wallet = null) {
-  // THE ACTION'S CONTRACT READS GO THROUGH THE SAME WALLET THAT SIGNS. Passing this call seam also keeps the
-  // action's block at `latest` through that reader, so the SDK never asks the wallet for a second block identity.
-  const call = wallet
-    ? async ({ to, data }) => {
-        const result = await wallet.request({ method: "eth_call", params: [{ to, data }, "latest"] });
-        if (typeof result !== "string" || !result.startsWith("0x")) throw pageFailure("answer");
-        return result;
-      }
-    : null;
+  const tag = (value) => (typeof value === "number" ? "0x" + value.toString(16) : value);
   return mod.createNinsei({
     settlement: { chain: swap.settlement },
     xmrNetwork: swap.network,
     mode: "live",
     fetch: noService,
     storage: mod.memoryAdapter(),
-    ...(call ? { evmCall: call } : {}),
+    ...(wallet
+      ? {
+          evmCall: ({ to, data, from, block = "latest" }) =>
+            wallet.request({
+              method: "eth_call",
+              params: [{ to, data, ...(from ? { from } : {}) }, tag(block)],
+            }),
+          evmBlock: (block) => wallet.request({ method: "eth_getBlockByNumber", params: [tag(block), false] }),
+        }
+      : {}),
   });
+}
+
+// The wallet supplies one cut. Only the decision's underdetermined windows need an
+// independent XMR observation. Reuse that cut after the read, with the current device time.
+async function ethDecision(swap, core, live) {
+  const { row, network } = swap;
+  const { material } = swap.eth;
+  const requiredOperators = REQUIRED_OPERATORS[network];
+  let escrow = null;
+  let arrival = null;
+  let witnesses = [];
+  const decide = () =>
+    mod.actionDecision({
+      side: row.side === "buy" ? "buy" : "sale",
+      escrow,
+      arrival,
+      deviceTimeSec: Math.floor(Date.now() / 1000),
+      requiredOperators,
+    });
+  try {
+    escrow = await core.order.read(material.escrow);
+    let decision = decide();
+    const needs = ["arrival-unknown", "refund-window", "refund-window-opens"].includes(decision.reason);
+    const nodes = arrivalNodes(network);
+    if (needs && nodes.length && live()) {
+      witnesses = nodes.slice(1).map((n) => n.url);
+      try {
+        arrival = await core.swaps.verifyArrival({
+          nodes,
+          network,
+          fromHeight: row.swap.startHeight,
+          address: material.address,
+          viewSecret: material.viewSecret,
+          spendPub: mod.decodeAddressKeys(material.address).spendPub,
+          expectedAtomic: row.swap.xmrAmount,
+          amountRule: row.side === "buy" ? "at-least" : SALE_AMOUNT_RULE,
+          minConfirmations: XMR_CONFIRMATIONS,
+          fetch: globalThis.fetch,
+        });
+      } catch {
+        /* the SDK decision takes an unread arrival as unknown */
+      }
+      decision = decide();
+    }
+    return { decision, arrival, witnesses, ready: escrow.ready };
+  } catch (error) {
+    escrow = null;
+    return { decision: decide(), arrival: null, witnesses, error };
+  }
 }
 
 // ONE ORDER HAS ONE SUBMISSION, from the moment its request is handed to the wallet until it is known to have ended. The
@@ -1164,21 +1213,37 @@ function drawEth() {
   const { row } = current;
   const { material } = eth;
   const tx = ethOrder(row);
-  for (const el of [ethStateEl, ethFactsEl, ethRecipientEl]) el.hidden = !material;
+  const decision = eth.decision;
+  const offered = Boolean(material && decision?.action === material.kind);
+  ethFactsEl.hidden = ethStateEl.hidden = !material;
+  ethRecipientEl.hidden = !material;
   if (material) {
+    const readyBy = readyByOf(row.swap, mod.msFromOrderSeconds);
     const deadline = rowDeadlineOf(row.swap);
-    const until = { deadline: deadline ? d(deadline) : "" };
-    const done = tx && tx.state === "done";
-    ethStateEl.textContent = t((done ? "eth.done." : "eth.state.") + material.kind, until);
+    const dates = { readyBy: readyBy ? d(readyBy) : "?", deadline: deadline ? d(deadline) : "?" };
+    const early = offered && material.kind === "refund" && decision.reason !== "late-refund";
+    const until = { deadline: decision?.untilSec ? d(decision.untilSec * 1000) : dates.deadline };
+    const unknown = decision?.action === "unknown" && decision.reason !== "sale-lead-unknown";
+    let words = "eth.connectCheck";
+    if (tx) words = tx.state === "done" ? "eth.done." + tx.kind : "eth.deadlines";
+    else if (eth.checking) words = "eth.tx.checking";
+    else if (early) words = decision.read === "unknown" ? "eth.earlyUnknown" : "eth.window.earlyRefund";
+    else if (offered) words = "eth.state." + material.kind;
+    else if (decision?.action === "later" && decision.untilSec) words = "eth.later." + material.kind;
+    else if (decision) words = unknown ? "eth.unknown" : "eth.deadlines";
+    ethStateEl.textContent = t(words, words === "eth.deadlines" ? dates : until);
     ethRecipientEl.textContent = t("eth.recipient", { address: ethRecipient(row, material) });
-    drawInfo(ethFactsEl, [
+    const facts = [
       ["info.swap", material.escrow],
-      ["page.node.h", nodeHost(selectedNode())],
-      ["eth.kind.label", t("eth.kind." + material.kind)],
+      ["page.node.h", nodeHost(ownNode(current.network)?.url ?? selectedNode())],
+      ...(eth.witnesses || []).map((url) => ["info.witness", nodeHost(url)]),
       ["info.amount.order", formatCoin(row.net, material.expect.amount)],
-      ["eth.recipient.label", ethRecipient(row, material)],
-      ["eth.window.label", t("eth.window." + material.kind, until)],
-    ]);
+      ["eth.ready", t((eth.ready ?? row.status.isReady) ? "value.yes" : "value.no")],
+    ];
+    if (words !== "eth.deadlines") facts.push(["eth.window.label", t("eth.deadlines", dates)]);
+    if (offered && !tx) facts.push(["eth.kind.label", t("eth.kind." + material.kind)]);
+    facts.push(["eth.recipient.label", ethRecipient(row, material)]);
+    drawInfo(ethFactsEl, facts);
     // NO ESTIMATE: it would send the action's calldata to the wallet's RPC before Confirm, and the half must stay in the
     // tab until the SDK builds the send, with a gas limit of its own.
     drawInfo(ethInfoEl, [
@@ -1187,11 +1252,13 @@ function drawEth() {
     ]);
   }
   const is = tx ? (tx.state === "unknown" && !tx.hash ? "lost" : tx.state) : eth.checking ? "checking" : null;
-  ethConnectBtn.hidden = !material || Boolean(is) || Boolean(eth.injected);
+  const recheck = eth.injected && (decision?.action === "later" || decision?.action === "unknown");
+  ethConnectBtn.textContent = t(recheck ? "page.btn.eth.recheck" : "page.btn.eth.connect");
+  ethConnectBtn.hidden = !material || Boolean(is) || Boolean(eth.injected && !recheck);
   ethConnectBtn.disabled = eth.connecting;
   ethWalletEl.hidden = !eth.injected;
   ethWalletEl.textContent = eth.injected ? t("eth.wallet", { address: eth.account, chain: row.net.name }) : "";
-  ethConfirmEl.hidden = !eth.injected || Boolean(is);
+  ethConfirmEl.hidden = !offered || !eth.injected || Boolean(is);
   ethDoneEl.hidden = !is;
   if (!is) return;
   ethDoneHeadEl.textContent = t("eth.tx.head." + is);
@@ -1238,7 +1305,7 @@ async function ethConnect() {
   if (eth && eth.connecting) return false;
   quiet(ethErrorEl);
   if (!eth || !eth.material) return say(ethErrorEl, "eth.err.prepare");
-  const injected = injectedProvider();
+  const injected = eth.injected ?? injectedProvider();
   if (!injected) {
     log(t("log.eth.connectFailed", { words: t("eth.err.noProvider") }), "bad");
     return say(ethErrorEl, "eth.err.noProvider");
@@ -1246,14 +1313,16 @@ async function ethConnect() {
   const { row } = swap;
   const { material } = eth;
   const wallet = walletFor(swap, injected);
+  const check = (eth.checking = {});
+  const live = () => holds(swap) && eth.checking === check;
   eth.connecting = true;
   drawEth();
   try {
     const adapter = mod.evmWallet(wallet);
-    await adapter.connect({ chainId: row.net.chainId });
+    if (!eth.injected) await adapter.connect({ chainId: row.net.chainId });
     const account = await adapter.address();
     const chainId = await adapter.chainId();
-    if (!holds(swap)) return false;
+    if (!live()) return false;
     if (!account) throw Object.assign(new Error("wallet-not-connected"), { code: "wallet-not-connected" });
     if (chainId !== Number(material.expect.chainId)) {
       throw Object.assign(new Error("wrong-chain"), {
@@ -1270,11 +1339,16 @@ async function ethConnect() {
     }
     // THE WALLET IS THE SWAP'S ONLY ONCE THE WHOLE CHECK PASSED. A failed connection keeps the prepared action, so the
     // next press of Connect tries the same one again.
+    const { decision, witnesses, ready, error } = await ethDecision(swap, actionCore(swap, wallet), live);
+    if (!live()) return false;
+    Object.assign(eth, { decision, witnesses, ready });
+    if (error) throw error;
     Object.assign(eth, { injected, account });
     log(t("log.eth.connected", { address: account, chainId }));
     return true;
   } catch (e) {
-    if (!holds(swap)) return false;
+    if (!live()) return false;
+    Object.assign(eth, { injected: null, account: null });
     log(t("log.eth.connectFailed", { words: walletReason(e, wallet) }), "bad");
     return say(
       ethErrorEl,
@@ -1285,6 +1359,7 @@ async function ethConnect() {
           : "eth.err.connect",
     );
   } finally {
+    if (eth.checking === check) eth.checking = null;
     eth.connecting = false;
     drawEth();
   }
@@ -1307,7 +1382,7 @@ async function ethSend() {
   quiet(ethErrorEl);
   if (!eth || !eth.material || !eth.injected) return say(ethErrorEl, "eth.err.prepare");
   const { row } = swap;
-  if (eth.checking || ethOrder(row)) return false;
+  if (eth.checking || ethOrder(row) || eth.decision?.action !== eth.material.kind) return false;
   const { material, injected } = eth;
   const { kind } = material;
   const check = {};
@@ -1324,14 +1399,31 @@ async function ethSend() {
   });
   const mine = () => holds(swap) && eth.checking === check;
   try {
-    const request = { escrow: material.escrow, expect: material.expect };
+    const core = actionCore(swap, wallet);
+    if (Number(await wallet.request({ method: "eth_chainId" })) !== Number(material.expect.chainId))
+      throw Object.assign(new Error("wallet chain changed"), { code: "wrong-chain" });
+    if (!mine()) return false;
+    const { decision, arrival, witnesses, ready, error } = await ethDecision(swap, core, mine);
+    if (!mine()) return false;
+    Object.assign(eth, { decision, witnesses, ready });
+    if (error) {
+      Object.assign(eth, { injected: null, account: null });
+      throw error;
+    }
+    if (decision.action !== kind) {
+      eth.checking = null;
+      drawEth();
+      return false;
+    }
+    const request = { escrow: material.escrow, expect: material.expect, arrival };
     if (kind === "claim") {
       request.halfClaimer = material.half;
       request.claimer = material.claimer;
     } else {
       request.halfLocker = material.half;
+      request.requiredOperators = REQUIRED_OPERATORS[swap.network];
     }
-    const sent = await actionCore(swap, wallet).actions[kind](request, mod.evmWallet(wallet));
+    const sent = await core.actions[kind](request, mod.evmWallet(wallet));
     const hash = sent && sent.hash;
     if (typeof hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(hash)) throw pageFailure("hash");
     tx.hash = hash;
@@ -1463,12 +1555,12 @@ async function readSwap(swap) {
   markChoice(selectedNode());
   drawCurrent();
   const openState = rowStateOf(row);
-  if (openState.action === "refund" || openState.action === "claim") {
-    // THE ETH PATH NEEDS NO MONERO NODE, NO WALLET SCAN AND NO START HEIGHT. It stops at this block.
+  if (openState.action === "open") {
+    // The local order material suffices until the person connects a wallet.
     moneyEl.hidden = true;
     heightBox.hidden = true;
     stepTransfer.hidden = true;
-    swapHeadEl.textContent = t("page.step.eth");
+    swapHeadEl.textContent = t("page.step.check");
     drawSwaps();
     stepSwap.scrollIntoView({ block: "nearest" });
     return await openEth(swap);

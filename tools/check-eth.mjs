@@ -7,6 +7,7 @@
 // `claim(bytes32)` with the order's own half, to the order's escrow, on the order's network.
 import assert from "node:assert/strict";
 import { CHAINS } from "@ninsei-labs/sdk/networks";
+import { DEFAULT_NODE } from "../lib/node.js";
 import { SETTLEMENT, keyNetworks } from "../lib/settlement.js";
 import { inMemory, runPage } from "./page-run.mjs";
 import { KEY_ONE, KEY_TWO, digest, ethWorld, eventLog } from "./page-world.mjs";
@@ -146,6 +147,7 @@ export async function checkEthWhole() {
           const order = world.orders[name];
           world.wallet.selects = selects;
           await open(page, name);
+          assert.match(page.text("ethState"), /^Connect your wallet/);
           assert.ok(!world.requests.some((request) => request.to === "wallet"), `${what}: the wallet was asked early`);
           assert.ok(page.text("ethFacts").includes(order.escrow), `${what}: the facts do not name the escrow`);
           assert.equal(page.shown("moneyState"), false, `${what}: the XMR step is shown`);
@@ -200,7 +202,7 @@ export async function checkEthWhole() {
             `${what}: said as done before the receipt`,
           );
           assert.equal(offers(page), false, `${what}: it can be sent twice`);
-          assert.equal(page.row(ETH[name]).dataset.action, name, `${what}: the row moved before the receipt`);
+          assert.equal(page.row(ETH[name]).dataset.action, "open", `${what}: the row moved before the receipt`);
           await page.advance(30_000);
           assert.deepEqual(state(page), SAYS.waiting, `${what}: after a while without a receipt`);
           world.wallet.receipt = { status: "0x1" };
@@ -343,7 +345,7 @@ export async function checkEthAnswers() {
       assert.deepEqual(state(page), SAYS.unknown, `${what}, at the limit`);
       await act.ended;
       assert.match(page.text("ethError"), /^The transaction was sent, but its receipt was not read in time/);
-      assert.equal(page.row(ETH.refund).dataset.action, "refund", `${what}: the row moved`);
+      assert.equal(page.row(ETH.refund).dataset.action, "open", `${what}: the row moved`);
       assert.equal(offers(page), false, `${what}: a second transaction is offered`);
       assert.ok(page.log().includes(hash), `${what}: the log does not name the transaction`);
 
@@ -353,7 +355,7 @@ export async function checkEthAnswers() {
         if (again === "a new search") await search(page, KEY_ONE);
         assert.equal(
           page.row(ETH.refund).dataset.action,
-          "refund",
+          "open",
           `${what}, in ${again}: the row moved without a receipt`,
         );
         const asked = world.wallet.asked.length;
@@ -361,6 +363,11 @@ export async function checkEthAnswers() {
         assert.deepEqual(state(page), SAYS.waiting, `${what}, opened again from ${again}`);
         assert.equal(link(page), net.explorer + hash, `${what}, opened again from ${again}: its hash is gone`);
         assert.equal(offers(page), false, `${what}, opened again from ${again}: a second transaction is offered`);
+        assert.doesNotMatch(
+          page.text("ethState"),
+          /Connect your wallet/,
+          "a pending submission has no connection prompt",
+        );
         await page.advance(LIMIT);
         assert.ok(world.wallet.asked.length > asked, `${what}, opened again from ${again}: it was not asked for`);
         assert.deepEqual(state(page), SAYS.unknown, `${what}, opened again from ${again}`);
@@ -417,6 +424,11 @@ export async function checkEthAnswers() {
           await page.advance(8_000);
           assert.deepEqual(state(page), SAYS.elsewhere, `${what}, opened again from ${again}`);
           assert.equal(offers(page), false, `${what}, opened again from ${again}: a second transaction is offered`);
+          assert.doesNotMatch(
+            page.text("ethState"),
+            /Connect your wallet/,
+            "a pending submission has no connection prompt",
+          );
           await page.advance(120_000);
         }
         if (how === "comes back late") {
@@ -427,7 +439,7 @@ export async function checkEthAnswers() {
         }
       }
       assert.equal(world.sent.length, 1, what);
-      assert.equal(page.row(ETH.refund).dataset.action, how === "stays" ? "refund" : "none", `${what}: the row`);
+      assert.equal(page.row(ETH.refund).dataset.action, how === "stays" ? "open" : "none", `${what}: the row`);
     });
   }
   // WHAT THE CHAIN'S EVENTS SHOW IS NEWER THAN THE RECEIPT. The refund was confirmed here, and the next search reads an end
@@ -484,7 +496,7 @@ export async function checkEthAnswers() {
     assert.equal(page.text("ethError"), "The transaction failed on the chain. You can try again");
     assert.equal(state(page), null, "a failed transaction is still shown as sent");
     assert.ok(page.can("ethSend"), "a failed transaction cannot be tried again");
-    assert.equal(page.row(ETH.refund).dataset.action, "refund", "a failed transaction moved the row");
+    assert.equal(page.row(ETH.refund).dataset.action, "open", "a failed transaction moved the row");
     world.wallet.receipt = { status: "0x1" };
     await page.press("ethSend").ended;
     assert.deepEqual(state(page), SAYS.refund);
@@ -515,7 +527,7 @@ export async function checkEthAnswers() {
       else world.wallet.noHash = true;
       await page.press("ethSend").ended;
       assert.ok(page.text("ethError").startsWith(said), `${what}: ${page.text("ethError")}`);
-      assert.equal(page.row(ETH.refund).dataset.action, "refund", `${what}: the row moved`);
+      assert.equal(page.row(ETH.refund).dataset.action, "open", `${what}: the row moved`);
       if (!error) assert.ok(page.log().includes("the wallet answered without a transaction hash"), page.log());
       if (said !== LOST) {
         assert.equal(state(page), null, what);
@@ -606,7 +618,7 @@ export async function checkEthLeaves() {
             `${what}: the wallet was handed ${world.sent.length} transactions`,
           );
           // ITS OWN ROW, in its own list, moves by its own receipt; one failed read of it is only asked again.
-          const moved = handed && ending !== "never" ? "none" : "refund";
+          const moved = handed && ending !== "never" ? "none" : "open";
           if (name !== "other")
             assert.equal(page.row(ETH.refund).dataset.action, moved, `${what}: the first swap's row`);
           logsNoSecret(page, world, what);
@@ -678,7 +690,7 @@ export async function checkEthKey() {
           }
           assert.deepEqual(world.sent, [], `${what}: the wallet was handed the transaction`);
           assert.match(page.text("ethError"), /^Another Ninsei key was entered/, `${what}: said as anything else`);
-          assert.equal(page.row(ETH.refund).dataset.action, "refund", `${what}: the row`);
+          assert.equal(page.row(ETH.refund).dataset.action, "open", `${what}: the row`);
           // The order is free: a new press of the same action goes its own way, and only it does.
           if (ending !== "never") {
             assert.ok(page.can("ethSend"), `${what}: the action cannot be pressed again`);
@@ -908,10 +920,160 @@ export async function checkEthLeftKeepsNothing() {
   return `${cases} ways to leave an ETH action: its half is nowhere in memory after each`;
 }
 
+// SDK #390, observed at the page's actual controls. Each row specifies the block's
+// distance to readyBy (positive means before), its payment and the action a person can confirm.
+export async function checkRecoveryDecisions() {
+  const net = networks()[0];
+  const sale = "claim",
+    buy = "refund";
+  const WITNESS = "https://stagenet.xmr.kernal.eu:38089";
+  const signed = 50_000_000_000n;
+  for (const [name, readyIn, payment, canSend, read] of [
+    [sale, 1, {}, false, false],
+    [sale, 1, { deviceAhead: 2 }, false, false],
+    [sale, 0, { send: true }, true, true],
+    [sale, -1, { confirmations: 9 }, false, true],
+    [sale, -1, { confirmations: 10 }, true, true],
+    // A confirmed and unlocked sale pays the signed amount through 105% inclusive, in whole piconero.
+    [sale, -1, { signed, amount: 49_999_999_999n }, false, true],
+    [sale, -1, { signed, amount: 50_000_000_000n }, true, true],
+    [sale, -1, { signed, amount: 50_000_000_001n, send: true }, true, true],
+    [sale, -1, { signed, transfers: [40_000_000_000n, 11_000_000_000n], send: true }, true, true],
+    [sale, -1, { signed, amount: 52_500_000_000n, send: true }, true, true],
+    [sale, -1, { signed, amount: 52_500_000_001n }, false, true],
+    [sale, -1, { signed: 50_000_000_019n, amount: 52_500_000_019n }, true, true],
+    [sale, -1, { signed: 50_000_000_019n, amount: 52_500_000_020n }, false, true],
+    [sale, -1, { signed: 0n }, false, false],
+    [sale, -1, { mode: "lost" }, false, true],
+    [sale, -1, { mode: "lost", ready: true, send: true }, true, false],
+    [sale, -1, { t1In: 61 }, true, true],
+    [sale, -1, { t1In: 60 }, false, true],
+    [sale, -1, { t1In: 1 }, false, true],
+    [sale, -1, { t1In: 0 }, false, false],
+    [sale, -1, { t1In: -1 }, false, false],
+    [sale, -1, { change: true }, true, true],
+    [sale, -1, { noContract: true }, false, false],
+    [sale, -1, { deviceAhead: 601 }, false, false],
+    [buy, 781, { mode: "empty" }, false, true],
+    [buy, 781, { amount: 1n, send: true }, true, true],
+    [buy, 781, { locked: true }, true, true],
+    [buy, 780, { mode: "empty", send: true }, true, true],
+    [buy, 779, { mode: "lost" }, true, true],
+    [buy, 300, { deviceAhead: 200 }, false, false],
+    [buy, 181, { mode: "empty" }, true, true],
+    [buy, 180, { mode: "empty" }, false, false],
+    [buy, 179, { mode: "empty" }, false, false],
+    [buy, 400, { mode: "pool" }, true, true],
+    [buy, 400, { confirmations: 5 }, false, true],
+    [buy, 400, { one: true, confirmations: 5 }, true, true],
+    [buy, 400, { amount: 400000000000n }, false, true],
+    [buy, 1, {}, false, false],
+    [buy, 0, {}, false, false],
+    [buy, -1, {}, false, false],
+    [buy, -1000, { t1In: 1, deviceAhead: 30 }, false, false],
+    [buy, -1000, { t1In: 0 }, true, false],
+    [buy, -1000, { t1In: -1 }, true, false],
+  ]) {
+    const world = ethWorld(net, { scenario: { name, readyIn, ...payment } });
+    world.now += (payment.deviceAhead ?? 0) * 1000;
+    world.wallet.noContract = payment.noContract;
+    await runPage(world, async (page) => {
+      const what = [name, readyIn, JSON.stringify(payment, (_, v) => (typeof v === "bigint" ? String(v) : v))].join(
+        " ",
+      );
+      await search(page, KEY_ONE);
+      await open(page, name);
+      for (const { escrow } of Object.values(world.orders))
+        assert.ok(
+          !world.requests.some((r) => r.to !== "wallet" && r.body.includes(escrow.slice(2))),
+          "a list or open request disclosed a matched escrow",
+        );
+      assert.match(page.text("ethState"), /^Connect your wallet/, what);
+      assert.equal(page.can("ethSend"), false, what);
+      assert.ok(page.text("ethFacts").includes("Recipient") && page.text("ethFacts").includes(world.person), what);
+      assert.equal(page.shown("ethRecipient"), true, what);
+      assert.ok(page.text("ethRecipient").endsWith(world.person), what);
+      const start = world.requests.length;
+      await connect(page);
+      assert.equal(page.can("ethSend"), canSend, what + ": " + page.text("ethState"));
+      if (page.can("ethConnect"))
+        assert.equal(page.text("ethConnect"), payment.noContract ? "Connect an EVM wallet" : "Check again", what);
+      const requests = world.requests.slice(start);
+      const witnesses = requests.filter((r) => r.to.startsWith(WITNESS));
+      assert.equal(witnesses.length > 0, read, what + ": witness traffic");
+      assert.ok(
+        witnesses.every((r) => !r.to.endsWith("/is_key_image_spent")),
+        what,
+      );
+      const slots = requests.filter((r) => r.method === "eth_call");
+      assert.equal(slots.length, 4, what + ": wallet cut");
+      assert.ok(
+        slots.every((r) => JSON.parse(r.body)[1] === "0xabc"),
+        what + ": slot block",
+      );
+      assert.deepEqual(
+        requests.filter((r) => r.method === "eth_getBlockByNumber").map((r) => JSON.parse(r.body)[0]),
+        ["latest", "0xabc"],
+        what,
+      );
+      assert.deepEqual(world.sent, [], what);
+      if (payment.noContract) {
+        assert.match(page.log(), /the EVM wallet was not connected: .*no-contract/);
+        assert.equal(page.shown("ethWallet"), false, what);
+        assert.ok(page.can("ethConnect"), what);
+        world.wallet.noContract = false;
+        await connect(page);
+        assert.ok(page.can("ethSend"), "retry reads the escrow again");
+        world.wallet.noContract = true;
+        await page.press("ethSend").ended;
+        assert.match(page.log(), /the ETH action failed: .*no-contract/);
+        assert.ok(page.can("ethConnect"), "the failed confirm cut can be retried");
+        assert.deepEqual(world.sent, []);
+      }
+      if (readyIn === 781 && payment.mode === "empty") {
+        assert.equal(page.text("ethState"), "A refund can open at Nov 20, 2026, 12:00 PM");
+        assert.ok(page.can("ethConnect") && page.text("ethConnect") === "Check again");
+        world.wallet.blockTime = world.now / 1000 + 1;
+        await connect(page);
+        assert.ok(page.can("ethSend"), "a fresh wallet block opens the refund");
+        assert.equal(
+          world.requests.slice(start).filter((r) => r.method === "eth_requestAccounts").length,
+          1,
+          "checking again reuses the connected wallet",
+        );
+        assert.deepEqual(world.sent, []);
+      }
+      if (name === sale && payment.mode === "lost" && !payment.ready) {
+        assert.ok(page.can("ethConnect") && page.text("ethConnect") === "Check again");
+        world.arrival.mode = "ok";
+        await connect(page);
+        assert.ok(page.can("ethSend"), "checking again can prove a previously unknown arrival");
+      }
+      if (payment.change) {
+        assert.ok(page.node(DEFAULT_NODE));
+        await world.quiet();
+        assert.equal(page.text("ethError"), "", "choosing a wallet node does not change the key");
+        assert.ok(page.can("ethSend"), "choosing a wallet node keeps the connected ETH decision");
+        world.arrival.mode = "empty";
+        await page.press("ethSend").ended;
+        assert.equal(page.can("ethSend"), false, "Confirm kept the old arrival");
+        assert.deepEqual(world.sent, []);
+      }
+      if (payment.send) {
+        await page.press("ethSend").ended;
+        assert.equal(world.sent.length, 1, what + ": " + page.text("ethError") + page.log());
+        isOwn(world.sent[0], world, name, net, what);
+      }
+    });
+  }
+  return "SDK #390 claim and refund windows, eight sale-band cases, single-block wallet cuts and fresh proofs at Confirm";
+}
+
 if (import.meta.main) {
   // The memory of a process is looked for first: a small heap is read in a moment, and a check before it leaves more.
   for (const check of [
     checkEthLeftKeepsNothing,
+    checkRecoveryDecisions,
     checkEthWhole,
     checkEthRefusals,
     checkEthAnswers,
