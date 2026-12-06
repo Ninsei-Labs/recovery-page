@@ -16,7 +16,7 @@
 // they live in one variable until the transfer is sent.
 
 // WORDS, NUMBERS AND DATES come from the page's locale module; the page keeps no refusal dictionary of its own.
-import { t, n, d, init as initLocale } from "./locales/index.js?v=0.4.7";
+import { t, n, d, init as initLocale } from "./locales/index.js?v=0.4.8";
 import {
   NODES,
   DEFAULT_NODE,
@@ -34,9 +34,9 @@ import {
   moneroReaders,
   moneroHeaderTime,
   nodeFor,
-} from "./lib/node.js?v=0.4.7";
-import { keyNetworks, settlementOf, evmCall, evmBlockNumber, evmBlockTime } from "./lib/settlement.js?v=0.4.7";
-import { nameOf, pageFailure, reasonOf, txIds } from "./lib/reason.js?v=0.4.7";
+} from "./lib/node.js?v=0.4.8";
+import { keyNetworks, settlementOf, evmCall, evmBlockNumber, evmBlockTime } from "./lib/settlement.js?v=0.4.8";
+import { nameOf, pageFailure, reasonOf, txIds } from "./lib/reason.js?v=0.4.8";
 import {
   walletState,
   recoveryState,
@@ -46,8 +46,8 @@ import {
   scanStartHeight,
   tipHeaderHeight,
   tipTrusted as tipIsTrusted,
-} from "./lib/withdrawal.js?v=0.4.7";
-import { sideOf, deadlineOf, readyByOf, newOrders, orderId, swapStateOf, ethRecipient } from "./lib/rows.js?v=0.4.7";
+} from "./lib/withdrawal.js?v=0.4.8";
+import { sideOf, deadlineOf, readyByOf, newOrders, orderId, swapStateOf, ethRecipient } from "./lib/rows.js?v=0.4.8";
 
 // PATHS ARE RELATIVE: a domain root and a subdirectory must both work. The `?v=` hash is stamped by build/build.mjs.
 const BUNDLE = "./assets/vendors/monero/monero-ts-browser.js?v=6177f32d";
