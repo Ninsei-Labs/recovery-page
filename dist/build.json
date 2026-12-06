@@ -1,8 +1,8 @@
 {
   "name": "@ninsei-labs/recovery-page",
   "version": "0.4.6",
-  "commit": "6b9c181174204b4359637ba3326ee79edda82075",
-  "builtAt": "2026-12-06T11:33:20.313Z",
+  "commit": "66d9884decf59b15da2b79b3ba631c6a1ab3b6fe",
+  "builtAt": "2026-12-06T11:41:21.689Z",
   "files": [
     {
       "file": "monero.worker.js",
@@ -37,7 +37,7 @@
     {
       "file": "index.html",
       "bytes": 13842,
-      "sha256": "749df7acaaa8ca31fd887d368db63179eeef16ac6c30339c22d49ba5377c76a2"
+      "sha256": "c4a621a2c1db16de7ad9bd06e79274ff42f5ffdbe5e4251853855707111bce18"
     },
     {
       "file": "recovery.css",

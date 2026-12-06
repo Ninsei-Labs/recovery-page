@@ -345,16 +345,24 @@ export async function checkKeySearchPrivacy() {
     requests.push({ url, method: request.method, params: request.params });
     if (request.method === "eth_blockNumber") return response("0x17d78400");
     if (request.method === "eth_getLogs") return response([]);
-    if (request.method === "eth_getBlockByNumber") return response({ timestamp: "0x64" });
+    if (request.method === "eth_getBlockByNumber")
+      return response({ timestamp: "0x" + (0x64 + Number(BigInt(request.params[0]))).toString(16) });
     throw new Error("unexpected request: " + request.method);
   };
   const { page } = await pageBundle({ rowSdk: sdk, context: { fetch } });
   const seen = [];
+  const expected = { "key-a": [220, 235], "key-b": [250], "key-c": [] };
   for (const key of keys) {
     const before = requests.length;
     page.__seed({ key: { mnemonic: key, fingerprint: key }, nodeNetwork: "stagenet" });
     assert.equal(await page.findKeySwaps(), true, `${key}: the search did not finish`);
     seen.push(requests.slice(before));
+    const rows = page.__state().search.rows;
+    assert.deepEqual(
+      Array.from(rows, (row) => row.time).sort((a, b) => a - b),
+      expected[key],
+      `${key}: the row dates do not come from the batch`,
+    );
   }
   assert.deepEqual(seen[1], seen[0], "a key with one order sent different requests from a key with two");
   assert.deepEqual(seen[2], seen[0], "a key with no orders sent different requests from a key with orders");
