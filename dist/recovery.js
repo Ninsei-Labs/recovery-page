@@ -33,7 +33,7 @@ import {
   moneroHeaderTime,
   nodeFor,
 } from "./lib/node.js?v=0.4.7";
-import { keyNetworks, settlementOf, evmCall, evmBlockNumber, evmBlockTime } from "./lib/settlement.js?v=0.4.7";
+import { keyNetworks, settlementOf, evmCall, evmBlockNumber, evmBlockTimes } from "./lib/settlement.js?v=0.4.7";
 import { nameOf, pageFailure, reasonOf, txIds } from "./lib/reason.js?v=0.4.7";
 import {
   swapState,
@@ -818,9 +818,10 @@ async function readSwaps(mine, more) {
         // its public eth_call seam, so two key matches under one salt stay unidentified.
         evmCall: (request) => evmCall(net.id, request),
         toBlock: latest,
-        // THE START HEIGHT IS THE SDK'S RULE: the page hands it the order's block time and a Monero node's tip and
-        // headers, read the way a node answers them (lib/node.js), from the node a swap of this network uses.
-        evmBlockTime: (block) => evmBlockTime(net.id, block),
+        // THE ORDER TIMES ARE READ IN ONE BATCH OVER EVERY ORDER CREATION IN THE LOG ANSWER, matched or not. The
+        // SDK calls the batch seam even when the key matches nothing, so the RPC cannot tell a key with orders from
+        // one without. A missing time is unknown for that row; it is never re-read one order at a time.
+        evmBlockTimes: (blocks) => evmBlockTimes(net.id, blocks),
         ...(await moneroReaders(nodeFor(net.monero, nodeNetwork()), net.monero, m.probeMoneroNode)),
       });
       if (search !== mine) return false;
@@ -853,61 +854,44 @@ async function readSwaps(mine, more) {
     );
     for (const swap of newOrders(mine.rows, net, found.swaps)) {
       const row = { swap, net, side: sideOf(swap), status: null, time: null };
-      // THE BLOCK TIME CAME BACK WITH THE SEARCH. Read it again only when the SDK did not return it; a genuine
-      // genesis timestamp of 0 is a value, not a missing one.
+      // THE BLOCK TIME CAME BACK WITH THE SEARCH, read in the batch over every order creation. A missing or failed
+      // entry stays unknown: asking the chain again for this one order would name the key's match.
       const blockTime = swap.blockTime === null || swap.blockTime === undefined ? NaN : Number(swap.blockTime);
-      try {
-        row.time =
-          Number.isFinite(blockTime) && blockTime >= 0
-            ? blockTime
-            : Number.isSafeInteger(swap.blockNumber)
-              ? await evmBlockTime(net.id, swap.blockNumber)
-              : null;
-      } catch (e) {
-        log(t("log.swap.timeFailed", { escrow: short(swap.escrow), words: reason(e) }), "wait");
-      }
+      row.time = Number.isFinite(blockTime) && blockTime >= 0 ? blockTime : null;
       mine.rows.push(row);
     }
     if (search !== mine) return false;
-    // THE ESCROW EVENTS ARE READ IN ONE TOPIC-ONLY REQUEST. Asking status() for every found escrow named each of
-    // them to the public RPC next to the visitor's IP; one eth_getLogs by the three event topics returns the claim,
-    // refund and decline facts for every escrow in the range, and the page keeps those of its own rows. A failed
-    // bulk read leaves the rows unknown instead of falling back to per-order calls.
+    // THE ESCROW EVENTS ARE READ IN ONE TOPIC-ONLY REQUEST, over the same range for every key. Asking status() for
+    // every found escrow named each of them to the public RPC next to the visitor's IP; one eth_getLogs by the three
+    // event topics returns the claim, refund and decline facts for every escrow in the range, and the page keeps
+    // those of its own rows. The range is the factory history, not the first match: a key with no rows still sends
+    // the same request, so the provider cannot tell the two apart. A failed bulk read leaves the rows unknown.
     const networkRows = mine.rows.filter((row) => row.net === net);
-    if (networkRows.length) {
-      try {
-        const events = await m.readEscrowEventsByTopic({
-          // NO ESCROW ADDRESSES REACH THE RPC: the SDK asks for the three event topics over the block range and
-          // carries no address filter. The page keeps the events of its own rows below. The range starts at the
-          // earliest order this key actually found, not at the earliest factory: a factory older than every order
-          // is a range the RPC does not have to scan.
-          evmLogs: logReader,
-          fromBlock: (() => {
-            const earliest = networkRows.reduce((first, row) => {
-              const block = Number(row.swap.blockNumber);
-              return Number.isSafeInteger(block) && block < first ? block : first;
-            }, Infinity);
-            return Number.isSafeInteger(earliest) ? earliest : net.since;
-          })(),
-          toBlock: latest,
-        });
-        if (search !== mine) return false;
-        const byEscrow = new Map();
-        for (const event of events) {
-          const key = String(event.escrow || "").toLowerCase();
-          if (!byEscrow.has(key)) byEscrow.set(key, []);
-          byEscrow.get(key).push(event);
-        }
-        for (const row of networkRows)
-          row.status = statusFromEvents(byEscrow.get(String(row.swap.escrow).toLowerCase()) || []);
-      } catch (e) {
-        if (search !== mine) return false;
-        // THE EVENT READ FAILED, SO THE ROW STATE IS UNKNOWN. Do not leave the search marked complete: the person
-        // can retry the same network instead of being stuck with rows whose state cannot be shown.
-        source.complete = false;
-        if (!mine.failed.includes(net.name)) mine.failed.push(net.name);
-        log(t("log.key.eventsFailed", { network: net.name, words: reason(e) }), "bad");
+    try {
+      const events = await m.readEscrowEventsByTopic({
+        // NO ESCROW ADDRESSES REACH THE RPC: the SDK asks for the three event topics over the block range and
+        // carries no address filter. The page keeps the events of its own rows below.
+        evmLogs: logReader,
+        evmBlockTimes: (blocks) => evmBlockTimes(net.id, blocks),
+        fromBlock: net.since,
+        toBlock: latest,
+      });
+      if (search !== mine) return false;
+      const byEscrow = new Map();
+      for (const event of events) {
+        const key = String(event.escrow || "").toLowerCase();
+        if (!byEscrow.has(key)) byEscrow.set(key, []);
+        byEscrow.get(key).push(event);
       }
+      for (const row of networkRows)
+        row.status = statusFromEvents(byEscrow.get(String(row.swap.escrow).toLowerCase()) || []);
+    } catch (e) {
+      if (search !== mine) return false;
+      // THE EVENT READ FAILED, SO THE ROW STATE IS UNKNOWN. Do not leave the search marked complete: the person
+      // can retry the same network instead of being stuck with rows whose state cannot be shown.
+      source.complete = false;
+      if (!mine.failed.includes(net.name)) mine.failed.push(net.name);
+      log(t("log.key.eventsFailed", { network: net.name, words: reason(e) }), "bad");
     }
   }
   // NEWEST FIRST, by the block that holds the order.

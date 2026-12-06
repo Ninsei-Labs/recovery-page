@@ -26,14 +26,14 @@ reads the maker's half from the escrow, combines the halves, verifies the sum ag
 
 What the page reads for a swap, and where:
 
-| What                   | From                                                                                                                                                    |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the swaps of a key     | every known factory's `OrderCreated` logs, each from its deployment block, matched against the key's commitments in the tab (`findSwaps`)               |
-| the swap's state       | `HalfRevealed`, `Ready` and `Declined` events, read for all found escrows in one request; the deadline comes from the order                             |
-| the swap's date        | the time of the block that holds the order                                                                                                              |
-| the Monero start block | the last Monero block at or before that time, minus 60: the SDK's rule in `findSwaps`, with the node's tip and headers read by the page (`lib/node.js`) |
-| the maker's half       | the escrow's `revealedHalf()`, read by the SDK's `sweep.plan`                                                                                           |
-| the blocks to scan     | from the start block (`sweep.restore`), scanned in full; a scan that does not finish is reported as incomplete, not as "nothing arrived"                |
+| What                   | From                                                                                                                                                      |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the swaps of a key     | every known factory's `OrderCreated` logs, each from its deployment block, matched against the key's commitments in the tab (`findSwaps`)                 |
+| the swap's state       | `HalfRevealed`, `Ready` and `Declined` events, read in one topic-only request over every event in the factory range; the page keeps those of its own rows |
+| the swap's date        | the time of the block that holds the order                                                                                                                |
+| the Monero start block | the last Monero block at or before that time, minus 60: the SDK's rule in `findSwaps`, with the node's tip and headers read by the page (`lib/node.js`)   |
+| the maker's half       | the escrow's `revealedHalf()`, read by the SDK's `sweep.plan`                                                                                             |
+| the blocks to scan     | from the start block (`sweep.restore`), scanned in full; a scan that does not finish is reported as incomplete, not as "nothing arrived"                  |
 
 The search also asks the launch factory's `escrowBySalt(salt)` through the page's public `evmCall`. An order whose
 salt names more than one escrow, or whose factory read does not identify it, is shown with the reason and cannot be
@@ -232,10 +232,10 @@ archive itself against the published `.sha256`.
   a spend key. The words are cleared from the field once read, never logged and never stored.
 - **The settlement chain is read, and written only when the person asks.** The search sends a public RPC the
   factory, the `OrderCreated` topic and a block range, never the key or a commitment; the swap's state comes from
-  one bulk `eth_getLogs` over the found escrows, and the maker's half is an `eth_call` (`sweep.plan`) only for
-  the swap the person opens. The page holds no EVM key: a refund or claim is one transaction signed by the
-  person's own browser wallet, through the SDK. A wallet that does not know the network is offered it with the public
-  RPCs of `lib/settlement.js`; one that stays on another network gets no transaction. The person's half is in no
+  one bulk `eth_getLogs` over the factory range, not over the found escrows, and the maker's half is an `eth_call`
+  (`sweep.plan`) only for the swap the person opens. The page holds no EVM key: a refund or claim is one transaction
+  signed by the person's own browser wallet, through the SDK. A wallet that does not know the network is offered
+  it with the public RPCs of `lib/settlement.js`; one that stays on another network gets no transaction. The person's half is in no
   request before the transaction the person confirmed, and "Refunded" or "Claimed" stands only after its receipt. One
   order has one submission at a time while the page is open, from the moment the wallet is handed the transaction: no
   second one is offered while it is asked or while the transaction has no receipt. Until then nothing holds the order,

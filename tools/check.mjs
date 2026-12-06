@@ -1179,6 +1179,11 @@ await check("the page's escrow-state read sends no escrow addresses", async () =
   return checkFindSwaps();
 });
 
+await check("a key with matches sends the same EVM requests as one without", async () => {
+  const { checkKeySearchPrivacy } = await import("./check-page.mjs");
+  return checkKeySearchPrivacy();
+});
+
 // A NETWORK THAT DID NOT ANSWER COMPLETELY IS NOT "NO SWAPS": it is named and retried, and the swaps found elsewhere
 // stay. The page is run over two networks with the fake SDK; check-page.mjs says what each step must show.
 await check('an unread network is named and retried, the rows found stay, and "no swaps" waits for all', async () => {
@@ -1224,7 +1229,7 @@ await check("the SDK's topic-only escrow events decode through the SDK's log rea
 });
 
 // --- 2c. the start height of a found swap: the SDK's rule, the page's readers -------------------
-const { evmBlockTime } = await import(pathToFileURL(join(ROOT, "lib", "settlement.js")).href);
+const { evmBlockTime, evmBlockTimes } = await import(pathToFileURL(join(ROOT, "lib", "settlement.js")).href);
 const { moneroHeaderTime, moneroReaders, nodeFor } = await import(pathToFileURL(join(ROOT, "lib", "node.js")).href);
 
 // THE SDK OWNS THE START-HEIGHT RULE (findSwaps); the page owns the readers it hands over. The reported case: a
@@ -1464,6 +1469,48 @@ await check("the order's block time is one eth_getBlockByNumber, and no answer i
   for (const bad of [-1, 1.5, Number.NaN, "7", null])
     await assert.rejects(evmBlockTime("arbitrum-sepolia", bad, idle.fetchImpl), /bad block number/);
   await assert.rejects(evmBlockTime("base", 7, idle.fetchImpl), /unknown settlement network/);
+  assert.equal(idle.calls.length, 0);
+});
+
+await check("a batch of block times reads each block and keeps one unreadable block unknown", async () => {
+  const [first] = SETTLEMENT["arbitrum-sepolia"].rpcs;
+  const asks = fakeFetch([
+    { status: 200, body: { result: { timestamp: "0x10" } } },
+    { status: 200, body: { result: { timestamp: "0x20" } } },
+  ]);
+  const times = await evmBlockTimes("arbitrum-sepolia", [7, 8], asks.fetchImpl);
+  assert.deepEqual(
+    [...times],
+    [
+      [7, 16],
+      [8, 32],
+    ],
+  );
+  assert.equal(asks.calls.length, 2);
+  assert.deepEqual(
+    asks.calls.map((call) => call.body.params[0]),
+    ["0x7", "0x8"],
+    "the batch must read every block it was given, in order",
+  );
+  assert.ok(
+    asks.calls.every((call) => call.url === first),
+    "the batch must use the first RPC that answers",
+  );
+  // One block nobody answers stays an Error; the next block is still read.
+  const mixed = fakeFetch([
+    new TypeError("Failed to fetch"),
+    { status: 200, body: { error: { code: -32000, message: "header not found" } } },
+    { status: 200, body: { result: { timestamp: "0x0" } } },
+    { status: 200, body: { result: { timestamp: "0x20" } } },
+  ]);
+  const read = await evmBlockTimes("arbitrum-sepolia", [7, 8], mixed.fetchImpl);
+  assert.ok(read.get(7) instanceof Error, "an unreadable block must be an Error, not a timestamp");
+  assert.equal(read.get(8), 32, "one unreadable block must not drop the other");
+  assert.equal(mixed.calls.length, 4);
+  // A bad list or an unknown network is refused before any request.
+  const idle = fakeFetch([]);
+  await assert.rejects(evmBlockTimes("arbitrum-sepolia", null, idle.fetchImpl), /blocks must be an array/);
+  await assert.rejects(evmBlockTimes("base", [7], idle.fetchImpl), /unknown settlement network/);
   assert.equal(idle.calls.length, 0);
 });
 

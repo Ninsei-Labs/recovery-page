@@ -237,11 +237,16 @@ export async function checkFindSwaps() {
   assert.equal(events.length, 1, "the escrow events must be read once");
   assert.deepEqual(
     Object.keys(events[0]).sort(),
-    ["evmLogs", "fromBlock", "toBlock"],
+    ["evmBlockTimes", "evmLogs", "fromBlock", "toBlock"],
     "the escrow read must not name the visitor's escrows",
   );
-  assert.equal(events[0].fromBlock, 100, "the escrow read must start at the earliest found order");
+  assert.equal(
+    events[0].fromBlock,
+    Math.min(...Object.values(SETTLEMENT["arbitrum-sepolia"].factories)),
+    "the escrow read must start at the factory history",
+  );
   assert.equal(events[0].toBlock, 256, "the escrow read must end at the current chain head");
+  assert.equal(typeof events[0].evmBlockTimes, "function", "the escrow read must receive the batch block-time reader");
   assert.equal(filters.length, 1, "the topic read must reach the RPC");
   assert.deepEqual(
     Object.keys(filters[0]).sort(),
@@ -250,7 +255,8 @@ export async function checkFindSwaps() {
   );
   assert.equal(typeof findInput.moneroTip, "function", "the SDK must receive the node's tip reader");
   assert.equal(typeof findInput.moneroBlockTimestamp, "function", "the SDK must receive the block-time reader");
-  assert.equal(typeof findInput.evmBlockTime, "function", "the SDK must receive the order's block-time reader");
+  assert.equal(typeof findInput.evmBlockTimes, "function", "the SDK must receive the batch block-time reader");
+  assert.ok(!("evmBlockTime" in findInput), "the page must not keep a per-order block-time reader");
   assert.equal(typeof findInput.evmCall, "function", "the SDK must receive the factory's escrowBySalt reader");
   assert.equal(
     await findInput.evmCall({ to: chain, data: "0x" }),
@@ -258,7 +264,9 @@ export async function checkFindSwaps() {
     "the escrowBySalt reader must use the page's public eth_call seam",
   );
   assert.ok(!("xmrNodes" in findInput), "the page must not hand findSwaps the SDK's own node reader");
-  assert.equal(await findInput.evmBlockTime(100), 123, "the block-time reader must return the chain's timestamp");
+  const times = await findInput.evmBlockTimes([100, 200]);
+  assert.deepEqual([...times.keys()], [100, 200], "the batch reader must keep the SDK's block order");
+  assert.equal(times.get(100), 123, "the batch block-time reader must return the chain's timestamp");
   assert.equal(await findInput.moneroTip(), 99, "the tip reader must use get_info's height minus one");
   assert.equal(
     await findInput.moneroBlockTimestamp(99),
@@ -266,14 +274,112 @@ export async function checkFindSwaps() {
     "the block-time reader must read the requested Monero header",
   );
   assert.deepEqual(moneroCalls, ["get_block_header_by_height"], "the Monero reader must ask the header by height");
-  assert.equal(blockReads.length, 2, "a null block time must be read from the chain");
-  assert.equal(blockReads[0].params[0], "0xc8", "the block read must name the null-time order's block");
+  assert.equal(blockReads.length, 2, "the batch reader must read both blocks it was given");
+  assert.equal(blockReads[0].params[0], "0x64", "the batch read must name the first block");
   assert.deepEqual(
     fetches,
-    ["eth_blockNumber", "eth_getBlockByNumber", "eth_getLogs", "eth_call", "eth_getBlockByNumber"],
-    "only the head, the two block times, the topic read and the identity call are requested",
+    ["eth_blockNumber", "eth_getLogs", "eth_call", "eth_getBlockByNumber", "eth_getBlockByNumber"],
+    "only the head, the topic read, the two batch times and the identity call are requested",
   );
-  return "the search reads events without addresses, reuses a returned block time and reads a null time";
+  return "the search reads events without addresses over the factory history and uses the batch block-time reader";
+}
+
+// THE KEY DOES NOT CHANGE THE SETTLEMENT REQUESTS. The SDK receives the same topic-only log range and the same batch
+// block numbers for a key with two orders, one with one and one with none; the page always reads events and never asks
+// for a matched order's block again. This is the page's boundary: the SDK owns the batch over every OrderCreated log.
+export async function checkKeySearchPrivacy() {
+  const chain = "0x" + "12".repeat(20);
+  const requests = [];
+  const keys = ["key-a", "key-b", "key-c"];
+  const swaps = {
+    "key-a": [
+      { escrow: "0x" + "aa".repeat(20), side: "locker", blockNumber: 120, blockTime: 1_700_000_000 },
+      { escrow: "0x" + "bb".repeat(20), side: "locker", blockNumber: 135, blockTime: 1_700_000_100 },
+    ],
+    "key-b": [{ escrow: "0x" + "cc".repeat(20), side: "locker", blockNumber: 150, blockTime: 1_700_000_200 }],
+    "key-c": [],
+  };
+  const sdk = {
+    CHAINS: [{ id: "arbitrum-sepolia", chainId: 421614, escrow: { mode: "live", address: chain } }],
+    probeMoneroNode: async () => ({ ok: true, network: "stagenet", height: 100, synchronized: true, ms: 1 }),
+    findSwaps: async (input) => {
+      // The real SDK asks for the whole OrderCreated answer, then reads its block times in one batch before the key
+      // match is applied. The fake does the same so the page's boundary is what is measured.
+      await input.evmLogs({
+        address: chain,
+        topics: ["0x" + "11".repeat(32)],
+        fromBlock: input.fromBlock,
+        toBlock: input.toBlock,
+      });
+      const times = await input.evmBlockTimes([120, 135, 150]);
+      return {
+        complete: true,
+        swaps: (swaps[input.mnemonic] || []).map((swap) => ({ ...swap, blockTime: times.get(swap.blockNumber) })),
+      };
+    },
+    readEscrowEventsByTopic: async (input) => {
+      await input.evmLogs({
+        topics: [["0x" + "21".repeat(32), "0x" + "22".repeat(32), "0x" + "23".repeat(32)]],
+        fromBlock: input.fromBlock,
+        toBlock: input.toBlock,
+      });
+      await input.evmBlockTimes([170, 180]);
+      return [];
+    },
+    createSettlementLogReader({ rpcs, fetchImpl }) {
+      assert.deepEqual([...rpcs], [...SETTLEMENT["arbitrum-sepolia"].rpcs], "the page did not pass its RPC list");
+      return async (request) => {
+        const response = await fetchImpl(rpcs[0], {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getLogs", params: [request] }),
+        });
+        const body = await response.json();
+        if (!body || body.error) throw { code: "recovery-failed", params: { stage: "logs" } };
+        return body.result;
+      };
+    },
+  };
+  const fetch = async (url, init) => {
+    const request = JSON.parse(init.body);
+    requests.push({ url, method: request.method, params: request.params });
+    if (request.method === "eth_blockNumber") return response("0x17d78400");
+    if (request.method === "eth_getLogs") return response([]);
+    if (request.method === "eth_getBlockByNumber")
+      return response({ timestamp: "0x" + (0x64 + Number(BigInt(request.params[0]))).toString(16) });
+    throw new Error("unexpected request: " + request.method);
+  };
+  const { page } = await pageBundle({ rowSdk: sdk, context: { fetch } });
+  const seen = [];
+  const expected = { "key-a": [220, 235], "key-b": [250], "key-c": [] };
+  for (const key of keys) {
+    const before = requests.length;
+    page.__seed({ key: { mnemonic: key, fingerprint: key }, nodeNetwork: "stagenet" });
+    assert.equal(await page.findKeySwaps(), true, `${key}: the search did not finish`);
+    seen.push(requests.slice(before));
+    const rows = page.__state().search.rows;
+    assert.deepEqual(
+      Array.from(rows, (row) => row.time).sort((a, b) => a - b),
+      expected[key],
+      `${key}: the row dates do not come from the batch`,
+    );
+  }
+  assert.deepEqual(seen[1], seen[0], "a key with one order sent different requests from a key with two");
+  assert.deepEqual(seen[2], seen[0], "a key with no orders sent different requests from a key with orders");
+  const methods = seen[0].map((request) => request.method);
+  assert.ok(methods.includes("eth_getLogs"), "the search sent no topic log request");
+  assert.equal(
+    methods.filter((method) => method === "eth_getLogs").length,
+    2,
+    "the search did not send the order-creation and settlement-event reads",
+  );
+  assert.ok(
+    seen[0].every(
+      (request) => request.method !== "eth_getLogs" || JSON.stringify(request.params).indexOf("aa".repeat(20)) === -1,
+    ),
+    "a matched escrow reached the RPC",
+  );
+  return "three keys send identical EVM requests, including a key with no orders";
 }
 
 // THE KEY SEARCH OVER SEVERAL NETWORKS, read from what the page shows and what it asks the SDK. A network that does
@@ -475,10 +581,13 @@ export async function checkKeySearchRetry() {
         step.finds.length,
         `${label}: findSwaps asked ${finds.length - before.finds} times, not once for each network still unread`,
       );
+      const answered = step.finds.filter(
+        (answer) => answer && !(answer instanceof Error) && answer.complete === true,
+      ).length;
       assert.equal(
         reads.length - before.reads,
-        step.events.length,
-        `${label}: ${reads.length - before.reads} escrow-event reads, not one for each network with swaps`,
+        answered,
+        `${label}: ${reads.length - before.reads} escrow-event reads, not one for each network that answered`,
       );
       assert.deepEqual(
         [...new Set(asked)].filter((method) => method !== "eth_blockNumber" && method !== "eth_getLogs"),
@@ -525,7 +634,7 @@ export async function checkKeySearchRetry() {
     for (const read of reads)
       assert.deepEqual(
         Object.keys(read).sort(),
-        ["evmLogs", "fromBlock", "toBlock"],
+        ["evmBlockTimes", "evmLogs", "fromBlock", "toBlock"],
         `${name}: the escrow-event read names more than its range`,
       );
     assert.equal(filters.length, reads.length, `${name}: an escrow-event read did not reach the RPC`);
@@ -680,6 +789,7 @@ if (import.meta.main) {
   console.log("ok    " + (await checkListedNodeOnly()));
   console.log("ok    " + (await checkKeyFile()));
   console.log("ok    " + (await checkFindSwaps()));
+  console.log("ok    " + (await checkKeySearchPrivacy()));
   console.log("ok    " + (await checkKeySearchRetry()));
   console.log("ok    " + (await checkSwapRace()));
 }
