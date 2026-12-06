@@ -37,7 +37,12 @@ const COMMAND_LIMIT_MS = 30_000;
 const PAGE_LIMIT_MS = 60_000;
 
 const UNLISTED = ["https://example.test/json_rpc", "http://127.0.0.1:18081/json_rpc"];
-const LISTED = [DEFAULT_NODE + "/json_rpc", STAGENET_NODE + "/json_rpc", SETTLEMENT["arbitrum-sepolia"].rpcs[0]];
+const LISTED = [
+  DEFAULT_NODE + "/json_rpc",
+  STAGENET_NODE + "/json_rpc",
+  "https://stagenet.xmr.kernal.eu:38089/json_rpc",
+  SETTLEMENT["arbitrum-sepolia"].rpcs[0],
+];
 
 function findChrome() {
   if (process.env.CHROME_BIN) return process.env.CHROME_BIN;
@@ -296,7 +301,7 @@ async function checkPolicy(cdp, base, host) {
     );
     assert.ok(reached.includes(url), `${host}: ${url} did not reach the network`);
   }
-  console.log(`ok    ${host}: the policy lets ${LISTED.length} listed hosts through, two nodes and a settlement RPC`);
+  console.log(`ok    ${host}: the policy lets ${LISTED.length} listed hosts through, including the arrival witness`);
   offPaused();
   await cdp.send("Target.closeTarget", { targetId });
 }
