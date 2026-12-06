@@ -45,9 +45,11 @@ address and returns the file the withdrawal accepts. The page keeps no payload r
 without the maker's proof has no `paymentAddress`: its joint `address` is used for the claim and the withdrawal, never
 shown as the place to send XMR.
 
+Opening a completed buy or a refunded sale on Ninsei's stagenet node reads its funding outputs and then their current spent statuses. The swap shows the last funding block checked and the node's observed top block. Withdraw becomes available once all remaining outputs are spendable. A failed swap read names the node and leaves the XMR unknown. On mainnet the first balance check is the wallet scan requested by Withdraw.
+
 `sign` also needs the verified unspent key images of the outputs it may spend. The page reads its own node with
-`swaps.readRecovery`, derives the images with `sweep.keyImages` from the verified funding outputs, and keeps the
-wallet only as the unspent filter. It rereads that set, resuming from the SDK checkpoint, immediately before
+`swaps.readRecovery`, derives the images with `sweep.keyImages` from the verified funding outputs and excludes
+the key images the node reports as spent. It rereads that set, resuming from the SDK checkpoint, immediately before
 `relay`; the SDK refuses a signature or a send whose inputs are not exactly that set. The `restore` and the
 `sign` use the same wallet adapter, because the scan verdict belongs to that adapter.
 

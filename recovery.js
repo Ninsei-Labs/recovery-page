@@ -37,7 +37,9 @@ import { keyNetworks, settlementOf, evmCall, evmBlockNumber, evmBlockTime } from
 import { nameOf, pageFailure, reasonOf, txIds } from "./lib/reason.js";
 import {
   swapState,
-  moneyState,
+  walletState,
+  recoveryState,
+  XMR_CONFIRMATIONS,
   statusFromEvents,
   scanStartHeight,
   tipHeaderHeight,
@@ -203,7 +205,12 @@ const sending = () => Boolean(current && current.transfer && current.transfer.gi
 
 const looksLikeXmrAddress = (text) => /^[1-9A-HJ-NP-Za-km-z]{95}$|^[1-9A-HJ-NP-Za-km-z]{106}$/.test(text);
 const wordCount = () => keyWordsInput.value.trim().split(/\s+/).filter(Boolean).length;
-const currentState = () => (current ? moneyState(current) : null);
+const trustedNode = (swap) => Boolean(swap?.node && ownNode(swap.network)?.url === swap.node);
+function currentState() {
+  if (!current) return null;
+  if (!current.plan?.revealedHalf || !trustedNode(current)) return walletState(current);
+  return current.observation?.state ?? "unchecked";
+}
 const selectedNode = () => current?.node ?? nodeUrl();
 const nodeNetwork = () => (nodeAnswer && nodeAnswer.url === selectedNode() ? nodeAnswer.network : null);
 // THE SDK'S DEADLINE CONVERSION IS LOADED ASYNCHRONOUSLY. The row rules live in lib/rows.js; this binding supplies
@@ -234,7 +241,10 @@ function updateButtons() {
   sendBtn.disabled = !signed || transfer.pressed;
   withdrawBtn.classList.toggle(
     "ready",
-    Boolean(state && state.state === "ready") && looksLikeXmrAddress(destInput.value.trim()) && !signed && !sent,
+    ["ready", "available", "partial", "unchecked"].includes(state) &&
+      looksLikeXmrAddress(destInput.value.trim()) &&
+      !signed &&
+      !sent,
   );
   updateNodeLock();
 }
@@ -309,6 +319,10 @@ function dropTransfer(swap, why) {
   }
   if (swap === current) {
     confirmEl.hidden = true;
+    if (swap.observation?.state === "checking") {
+      swap.observation = null;
+      drawMoney();
+    }
     if (why === "key") say(withdrawErrorEl, "flow.err.key", {}, "wait");
   }
   updateButtons();
@@ -355,6 +369,15 @@ function drawResults() {
   );
 }
 
+heightInput.addEventListener("input", () => {
+  if (!current?.plan || current.building || sending()) return;
+  dropTransfer(current, "changed");
+  current.observation = null;
+  current.checkpoint = null;
+  drawMoney();
+  updateButtons();
+});
+
 destInput.addEventListener("input", () => {
   if (sending()) return;
   dropTransfer(current, "changed");
@@ -399,9 +422,13 @@ const checksHelp = $("checksHelp");
 const nodeLine = $("nodeLine");
 const LINE_STATES = { idle: "idle", wait: "checking", ok: "good", bad: "bad" };
 function drawChecks() {
+  const failedSwapRead = current?.observation?.state === "unknown";
   for (const [name, c] of Object.entries(checks)) {
-    c.el.dataset.state = c.state;
-    c.el.querySelector(".check-text").textContent = t(`check.${name}.${c.state}`);
+    const failed = name === "node" && failedSwapRead;
+    c.el.dataset.state = failed ? "bad" : c.state;
+    c.el.querySelector(".check-text").textContent = failed
+      ? t("check.node.swapFailed", { host: nodeHost(selectedNode()) })
+      : t(`check.${name}.${c.state}`);
     c.el.querySelector(".check-why").textContent = c.state === "bad" && c.why ? c.why() : "";
   }
   // A BROWSER THAT FAILS is pointed to the check of this browser; a node that fails opens the list, since then
@@ -409,7 +436,7 @@ function drawChecks() {
   checksHelp.hidden = checks.wallet.state !== "bad" && checks.secure.state !== "bad";
   if (checks.node.state === "bad" && !panelOpen) setPanel(true);
   // The node line under the checks burns with the same answer.
-  nodeLine.dataset.state = LINE_STATES[checks.node.state];
+  nodeLine.dataset.state = failedSwapRead ? "bad" : LINE_STATES[checks.node.state];
 }
 
 function h(tag, attrs = {}, children = []) {
@@ -570,6 +597,7 @@ let nodeAsk = 0;
 async function checkNode() {
   const url = selectedNode();
   const ask = ++nodeAsk;
+  nodeAnswer = { url, network: null };
   const stands = () => ask === nodeAsk && selectedNode() === url;
   setCheck("node", "wait");
   if (!url) {
@@ -597,7 +625,7 @@ async function checkNode() {
   const checked = rowFor(url);
   if (checked) {
     checked.answer = probe;
-    drawRows();
+    if (checked.el) drawRows();
   }
   if (!probe.ok) {
     // THE REASON IN THE NODE LIST'S OWN WORDS (nodeVerdict), with the node's name.
@@ -983,7 +1011,7 @@ function swapRow(row) {
     action = h("button", {
       type: "button",
       class: current && current.row === row ? "small ready" : "small",
-      text: t("swap.action." + state.action),
+      text: t("swap.action." + (state.action === "withdraw" ? "open" : state.action)),
     });
     action.disabled = sending();
     action.addEventListener("click", () => openSwap(row));
@@ -1448,6 +1476,7 @@ async function readSwap(swap) {
   moneyEl.hidden = false;
   moneyEl.dataset.state = "wait";
   swapHeadEl.textContent = t("page.step.swap");
+  moneyHeadEl.hidden = false;
   moneyHeadEl.textContent = t("money.reading");
   swapInfoEl.hidden = true;
   drawSwaps();
@@ -1520,11 +1549,12 @@ async function readSwap(swap) {
   // NO HEIGHT IS A NAMED STATE: the scan would start from Monero's first block and take hours, so the step says it
   // and shows the field for the person to fill. A known height stays out of sight.
   heightBox.hidden = height > 0;
+  if (plan.revealedHalf && trustedNode(swap) && height > 0) {
+    await observeOutputs(swap, height);
+    if (!holds(swap)) return false;
+  }
   drawMoney();
-  const ready = currentState().state === "ready";
-  stepTransfer.hidden = !ready;
   updateButtons();
-  if (ready) log(t("log.next.address"));
   return true;
 }
 
@@ -1532,6 +1562,12 @@ async function readSwap(swap) {
 
 const STATE_TONES = {
   ready: "ok",
+  available: "ok",
+  checking: "wait",
+  unknown: "wait",
+  waiting: "wait",
+  incoming: "wait",
+  pending: "wait",
   unread: "wait",
   locked: "wait",
   withdrawn: "none",
@@ -1543,9 +1579,26 @@ const STATE_TONES = {
 };
 
 function drawMoney() {
-  const state = current.outcome || currentState().state;
+  drawChecks();
+  const state = current.outcome || currentState();
+  const observation = current.observation;
   moneyEl.dataset.state = STATE_TONES[state] || "none";
-  moneyHeadEl.textContent = t("money." + state);
+  moneyHeadEl.hidden = state === "unchecked";
+  const amounts =
+    state === "available"
+      ? { amount: xmr(observation.availableAtomic) }
+      : state === "partial"
+        ? { spent: xmr(observation.spentAtomic), unspent: xmr(observation.unspentAtomic) }
+        : {};
+  moneyHeadEl.textContent = moneyHeadEl.hidden ? "" : t("money." + state, amounts);
+  stepTransfer.hidden =
+    !current.transfer &&
+    !current.outcome &&
+    !(
+      ["available", "partial", "ready", "unchecked", "unknown", "locked", "incoming", "incomplete"].includes(state) &&
+      current.plan?.revealedHalf
+    );
+
   const { row } = current;
   const rows = [
     ["info.swap", row.swap.escrow],
@@ -1555,6 +1608,8 @@ function drawMoney() {
     ["info.date", () => (row.time ? d(row.time * 1000) : t("swap.date.unknown"))],
     ["info.network", () => t("value.network", { settlement: row.net.name, monero: row.net.monero })],
   ];
+  if (observation?.through != null) rows.push(["info.readThrough", n(observation.through)]);
+  if (observation?.top != null) rows.push(["info.nodeTop", n(observation.top)]);
   drawInfo(swapInfoEl, rows);
   moneyEl.hidden = false;
 }
@@ -1650,7 +1705,6 @@ async function withdraw() {
   // like an empty wallet. The node and the height are the ones chosen now, and both are closed until this ends: what
   // the page shows is what the wallet reads.
   const from = { node: selectedNode(), height: selectedHeight(swap) };
-  // Returning from another network can restore a node whose preflight was superseded.
   if (!nodeNetwork() && from.node !== nodeAnswer?.url && nodeNetworkOf(from.node) === swap.network) {
     await checkNode();
     if (!holds(swap) || from.node !== selectedNode()) return false;
@@ -1675,11 +1729,30 @@ async function withdraw() {
     // adapter. Refresh the wallet in place when it is still open, and rebuild it when it is not.
     const synced = refused || !holds(swap) ? refused : await refreshBalance(swap, from);
     if (!holds(swap)) return false;
-    if (synced !== true) return stop(synced);
+    if (synced !== true) {
+      if (!refused && trustedNode(swap)) {
+        swap.observation = null;
+        drawMoney();
+      }
+      return stop(synced);
+    }
     if (swap.outcome === "unsure") swap.outcome = null;
     drawMoney();
-    const m = currentState();
-    if (m.state !== "ready") return stop("money." + m.state, "wait");
+    const wallet = walletState(swap);
+    if (wallet !== "ready") {
+      if (trustedNode(swap)) {
+        if (wallet === "incomplete") {
+          swap.observation = null;
+          await closeWallet(swap);
+          if (!holds(swap, transfer)) return false;
+          drawMoney();
+        } else {
+          await observeOutputs(swap, from.height, transfer);
+          if (!holds(swap, transfer)) return false;
+        }
+      }
+      return stop("money." + wallet, "wait");
+    }
     if (!holds(swap, transfer)) return moved();
     showProgress(swap, "flow.progress.sign");
     const built = await buildTx(swap, transfer);
@@ -1942,9 +2015,109 @@ async function unspentKeyImages(wallet) {
   return images;
 }
 
+// Only the marked node receives the exact funding range and key images. A new read at
+// each boundary keeps a previous display or signature from authorizing the next step.
+async function observeOutputs(swap, height, transfer = null) {
+  const { node, core, plan, network } = swap;
+  const reading = { state: "checking" };
+  const live = () =>
+    holds(swap, transfer) && swap.observation === reading && swap.node === node && selectedHeight(swap) === height;
+  const requireLive = () => {
+    if (!live()) throw pageFailure("left");
+  };
+  const publish = (observation) => {
+    swap.observation = observation;
+    drawMoney();
+  };
+  publish(reading);
+  try {
+    if (
+      !trustedNode(swap) ||
+      nodeNetwork() !== network ||
+      stateOf(node) === "bad" ||
+      !Number.isSafeInteger(height) ||
+      height <= 0
+    )
+      throw pageFailure("node-read");
+    const keys = await core.sweep.keys({
+      file: { contents: swap.contents },
+      passphrase: "",
+      revealedHalf: plan.half,
+    });
+    requireLive();
+    const { address, privateViewKey } = keys;
+    const end = await core.swaps.recoveryEndHeight({ node, t1: Number(swap.row.swap.t1), fetch: globalThis.fetch });
+    requireLive();
+    const read = async (extra) => {
+      const result = await core.swaps.readRecovery({
+        node,
+        network,
+        address,
+        viewSecret: privateViewKey,
+        spendPub: mod.decodeAddressKeys(address).spendPub,
+        fromHeight: height,
+        toHeight: end.beyondTip ? null : end.toHeight,
+        fetch: globalThis.fetch,
+        minConfirmations: XMR_CONFIRMATIONS,
+        ...extra,
+      });
+      requireLive();
+      if (!result.complete || !result.through || result.pointRefusals?.length) throw pageFailure("node-read");
+      return result;
+    };
+    const discovery = await read({});
+    const outputs = discovery.transfers.flatMap((tx) => tx.outputs);
+    if (outputs.some((o) => o.amountVerified !== true || o.amountAtomic == null)) throw pageFailure("node-read");
+    const images = outputs.length ? await core.sweep.keyImages({ keys, arrival: { outputs } }) : [];
+    requireLive();
+    const observed = await read({
+      keyImages: images,
+      checkpoint: {
+        read: () => swap.checkpoint,
+        save: (record) => {
+          if (live()) swap.checkpoint = record;
+        },
+        discard: () => {
+          if (live()) swap.checkpoint = null;
+        },
+      },
+    });
+    const seen = observed.transfers.flatMap((tx) => tx.outputs.map((o) => o.key));
+    const mapped = new Set(images.map((image) => image.outputKey));
+    if (
+      seen.length !== outputs.length ||
+      seen.length !== mapped.size ||
+      new Set(seen).size !== seen.length ||
+      seen.some((key) => !mapped.has(key))
+    )
+      throw pageFailure("node-read");
+    const top = tipHeaderHeight(observed.tip);
+    if (!(await tipCorroborated(swap, top))) throw pageFailure("node-read");
+    requireLive();
+    const state = recoveryState(observed);
+    publish({
+      state,
+      through: observed.through.height,
+      top,
+      availableAtomic: observed.availableAtomic,
+      unspentAtomic: observed.unspentAtomic,
+      spentAtomic: observed.spentAtomic,
+    });
+    if (state !== "available" && state !== "partial") return null;
+    const spent = new Set(observed.spends.map((s) => s.keyImage));
+    return images.filter((i) => !spent.has(i.keyImage)).map((i) => i.keyImage);
+  } catch (e) {
+    if (live()) {
+      publish({ state: "unknown" });
+      log(t("log.error", { message: reason(e) }), "wait");
+    }
+    return null;
+  }
+}
+
 // THE PAGE'S OWN READ DECIDES WHICH OUTPUTS MAY BE SPENT. The signing wallet chooses the inputs; its own output list
 // cannot prove that the set it chose is the set the page's node sees. This read carries the view key, derives the key
-// images from the verified funding outputs, and keeps the wallet only as the unspent filter. The SDK receives that
+// images from the verified funding outputs and uses the node’s spent status. The SDK receives that
 // page-read set at `sweep.sign` and again at `sweep.relay`, where a spent or changed output stops the send.
 //
 // The checkpoint is the caller-owned one from the SDK's one-read path. It is bound to the address, network and start
@@ -1954,6 +2127,14 @@ async function pageKeyImages(swap, transfer) {
   const still = () => {
     if (!holds(swap)) throw pageFailure("left");
   };
+  if (trustedNode(swap)) {
+    const images = await observeOutputs(swap, swap.height, transfer);
+    if (!images) {
+      if (!transfer.token && holds(swap, transfer) && swap.observation?.state === "unknown") await closeWallet(swap);
+      throw pageFailure("node-read");
+    }
+    return images;
+  }
   const walletImages = await unspentKeyImages(swap.wallet);
   still();
   const keys = await swap.core.sweep.keys({ file: { contents: swap.contents }, passphrase: "" });
@@ -2233,6 +2414,7 @@ function closeSwap(why = "left") {
   dropTransfer(swap, why);
   current = null;
   markChoice(nodeUrl());
+  drawChecks();
   leaveSwap(swap);
   stepSwap.hidden = true;
   stepTransfer.hidden = true;
@@ -2448,13 +2630,20 @@ function chooseListed(url) {
   if (!setNodeUrl(url)) return;
   if (current) {
     current.node = url;
+    current.balance = null;
+    current.observation = null;
+    current.checkpoint = null;
     if (current.plan) drawMoney();
     if (current.eth) drawEth();
   }
   markChoice(url);
   note = null;
   drawNote();
-  checkEnvironment();
+  const swap = current;
+  void checkEnvironment().then(() => {
+    if (swap && holds(swap) && trustedNode(swap) && swap.node === url && swap.plan?.revealedHalf && !swap.transfer)
+      return observeOutputs(swap, selectedHeight(swap));
+  });
 }
 
 // A TAB BACK FROM A LONG ABSENCE asks again, and only while no wallet holds the choice. The page's own pick

@@ -119,26 +119,36 @@ export function tipTrusted({
   return true;
 }
 
-// THE STATE OF THE MONEY in the withdrawal step, for a swap whose action is "withdraw":
-//   ready     - the SDK read the maker's half: the wallet can be built;
-//   unread    - the swap says the half is on chain, but the SDK could not read it: unknown, never "not yet";
-//   locked    - synced: the XMR is there but not spendable yet (fresh outputs unlock after 10 blocks);
-//   withdrawn - synced: XMR arrived at the address and has left it;
-//   unseen    - a COMPLETE scan shows no transaction at all, so the key does not see this swap's XMR;
-//   incomplete - the scan did not finish or could not verify spent outputs: nothing may be claimed about arrival;
-//   nothing   - synced: nothing there, and the wallet could not say whether anything ever arrived.
-// `balance` is { total, unlocked, txs, scanComplete } in atomic units (BigInt), `txs` the number of transactions
-// the wallet sees (null when it could not say), and `scanComplete` true only when the SDK named a completed scan.
-// A missing verdict is not a completed scan: a restore that stopped at block N cannot say what is above N.
-export function moneyState({ plan = null, balance = null } = {}) {
-  if (balance) {
-    if (balance.scanComplete !== true) return { state: "incomplete", params: {} };
-    if (balance.total <= 0n) {
-      if (balance.txs === null || balance.txs === undefined) return { state: "nothing", params: {} };
-      return { state: balance.txs > 0 ? "withdrawn" : "unseen", params: {} };
-    }
-    if (balance.unlocked <= 0n) return { state: "locked", params: {} };
+// On a network without a marked node the existing wallet scan is the first observation.
+export function walletState({ plan, balance } = {}) {
+  if (!plan?.revealedHalf) return "unread";
+  if (!balance) return "unchecked";
+  if (balance.scanComplete !== true) return "incomplete";
+  if (balance.total <= 0n) {
+    if (balance.txs == null) return "nothing";
+    return balance.txs > 0 ? "withdrawn" : "unseen";
   }
-  if (!plan || plan.revealedHalf !== true) return { state: "unread", params: {} };
-  return { state: "ready", params: {} };
+  return balance.unlocked > 0n ? "ready" : "locked";
+}
+
+export const XMR_CONFIRMATIONS = 10;
+
+// readRecovery computes these amounts from verified output commitments and mapped key images.
+export function recoveryState(read) {
+  switch (read.withdrawalState) {
+    case "empty":
+      return "empty";
+    case "pending":
+      return "pending";
+    case "withdrawn":
+      return "withdrawn";
+    case "partly-withdrawn":
+    case "unspent":
+      if (read.availableAtomic == null || read.unspentAtomic == null) return "unknown";
+      if (BigInt(read.availableAtomic) > 0n && read.availableAtomic === read.unspentAtomic)
+        return read.withdrawalState === "partly-withdrawn" ? "partial" : "available";
+      return read.transfers.every((tx) => tx.pool) ? "incoming" : "waiting";
+    default:
+      return "unknown";
+  }
 }
