@@ -45,6 +45,8 @@ address and returns the file the withdrawal accepts. The page keeps no payload r
 without the maker's proof has no `paymentAddress`: its joint `address` is used for the claim and the withdrawal, never
 shown as the place to send XMR.
 
+Opening a live order shows the settlement events and deadlines. The recipient is shown before Connect. Connect reads the escrow through the connected wallet at a single identified block. The SDK decides whether a claim or refund can be offered. When the decision depends on XMR, the SDK checks the signed amount on Ninsei's stagenet node and the independent witness with ten confirmations. A sale accepts total payments from the signed amount through 105% of it, inclusive, rounded down to whole piconero. A buy accepts at least its signed amount. A mainnet swap has no marked node, so the arrival stays unknown. When the SDK says to wait or cannot decide, Check again reads the connected wallet without a timer. Confirm repeats the decision and supplies the arrival to the SDK's own pre-send check.
+
 Opening a completed buy or a refunded sale on Ninsei's stagenet node reads its funding outputs and then their current spent statuses. The swap shows the last funding block checked and the node's observed top block. Withdraw becomes available once all remaining outputs are spendable. A failed swap read names the node and leaves the XMR unknown. On mainnet the first balance check is the wallet scan requested by Withdraw.
 
 `sign` also needs the verified unspent key images of the outputs it may spend. The page reads its own node with
@@ -230,7 +232,7 @@ archive itself against the published `.sha256`.
 ## Security notes
 
 - **The keys stay in the tab.** The page sends the node only what a wallet sends a node: height,
-  block headers and blocks, the signed transaction. It never sends the Ninsei key, its password, a half or
+  block headers, blocks, transactions, output key images for the spent check, and the signed transaction. It never sends the Ninsei key, its password, a half or
   a spend key. The words are cleared from the field once read, never logged and never stored.
 - **The settlement chain is read, and written only when the person asks.** The search sends a public RPC the
   factory, the `OrderCreated` topic and a block range, never the key or a commitment; the swap's state comes from

@@ -90,12 +90,12 @@ export async function checkRows() {
   const deadline = 1_700_000_400_000;
   const net = { name: "Example test network", native: { decimals: 18, symbol: "ETH" } };
   const boundaries = [
-    [1_700_000_099_000, "later", "later", "claim"], // readyBy - 1 second
-    [1_700_000_100_000, "later", "claim", "claim"], // readyBy
-    [1_700_000_101_000, "later", "claim", "claim"], // readyBy + 1 second
-    [1_700_000_399_000, "later", "claim", "claim"], // t1 - 1 second
-    [1_700_000_400_000, "refund", "none", "none"], // t1
-    [1_700_000_401_000, "refund", "none", "none"], // t1 + 1 second
+    1_700_000_099_000,
+    1_700_000_100_000,
+    1_700_000_101_000,
+    deadline - 1000,
+    deadline,
+    deadline + 1000,
   ];
   let rows = 0;
   const descendants = (node) => [node, ...node.children.flatMap(descendants)];
@@ -106,7 +106,7 @@ export async function checkRows() {
     const rendered = page.swapRow(row);
     assert.equal(rendered.attributes["data-action"], expectedAction, "rendered action follows row state");
     const buttons = descendants(rendered).filter((node) => node.tag === "button");
-    const actionable = ["withdraw", "refund", "claim"].includes(expectedAction);
+    const actionable = ["withdraw", "open"].includes(expectedAction);
     assert.equal(buttons.length, actionable ? 1 : 0, "only actionable rows offer a button");
     if (actionable)
       assert.equal(buttons[0].textContent, "swap.action." + (expectedAction === "withdraw" ? "open" : expectedAction));
@@ -121,13 +121,12 @@ export async function checkRows() {
     const row = { swap: { ...swap, side: foundSide }, side: sideOf({ side: foundSide }), status: open, net };
     assert.equal(deadlineOf(row.swap, msFromOrderSeconds), deadline, "t1 is the settlement deadline, in milliseconds");
     assert.equal(readyByOf(row.swap, msFromOrderSeconds), 1_700_000_100_000, "readyBy has its own boundary");
-    for (const [time, buyAction, sellAction, readySellAction] of boundaries) {
+    for (const time of boundaries) {
       now = time;
       for (const ready of [false, true]) {
         row.status = { ...open, isReady: ready };
-        const action = side === "buy" ? buyAction : ready ? readySellAction : sellAction;
-        const result = checkRow(row, side + (time >= deadline ? ".late" : ".open"), action);
-        if (time < deadline || side === "buy") assert.equal(result.params.deadline, deadline);
+        const result = checkRow(row, side + ".open", "open");
+        assert.equal(result.params.deadline, deadline);
       }
     }
     for (const [status, state, buyAction, sellAction] of [

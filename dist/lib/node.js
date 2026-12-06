@@ -34,6 +34,12 @@ export const MONERO_NODES = Object.freeze(
 export const NODES = Object.freeze(MONERO_NODES.filter((node) => !node.witness).map((node) => node.url));
 export const DEFAULT_NODE = NODES[0];
 export const ownNode = (network) => MONERO_NODES.find((node) => node.network === network && node.ours);
+export const REQUIRED_OPERATORS = Object.freeze({ stagenet: 2, mainnet: 3 });
+export function arrivalNodes(network) {
+  const primary = ownNode(network);
+  if (!primary) return [];
+  return [primary, ...MONERO_NODES.filter((node) => node.network === network && node.witness)];
+}
 export const STAGENET_NODE = ownNode("stagenet").url;
 
 export function nodeNetwork(url) {

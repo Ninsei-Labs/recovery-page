@@ -569,14 +569,14 @@ const SWAP_STATES = [
     "a buy still open",
     { side: "buy", status: funded(), deadline: DEADLINE, now: DEADLINE - 1 },
     "buy.open",
-    "later",
+    "open",
     { deadline: DEADLINE },
   ],
   [
     "a buy at its deadline",
     { side: "buy", status: funded(), deadline: DEADLINE, now: DEADLINE },
-    "buy.late",
-    "refund",
+    "buy.open",
+    "open",
     { deadline: DEADLINE },
   ],
   [
@@ -611,29 +611,29 @@ const SWAP_STATES = [
     "a sell still open",
     { side: "sell", status: funded(), deadline: DEADLINE, now: DEADLINE - 60_000 },
     "sell.open",
-    "later",
+    "open",
     { deadline: DEADLINE },
   ],
   [
     "a sell with the maker's ready mark",
     { side: "sell", status: funded({ isReady: true }), deadline: DEADLINE, now: DEADLINE - 60_000 },
     "sell.open",
-    "claim",
+    "open",
     { deadline: DEADLINE },
   ],
   [
     "a sell after readyBy without a mark",
     { side: "sell", status: funded(), deadline: DEADLINE, readyBy: DEADLINE - 30_000, now: DEADLINE - 60_000 + 31_000 },
     "sell.open",
-    "claim",
+    "open",
     { deadline: DEADLINE },
   ],
   [
     "a sell past its deadline",
     { side: "sell", status: funded(), deadline: DEADLINE, now: DEADLINE + 1 },
-    "sell.late",
-    "none",
-    {},
+    "sell.open",
+    "open",
+    { deadline: DEADLINE },
   ],
   ["the status read failed", { side: "buy", status: null }, "unknown", "unknown", {}],
   ["an escrow that was never funded", { side: "sell", status: funded({ isFunded: false }) }, "unknown", "unknown", {}],
@@ -792,7 +792,7 @@ await check("every word a swap row, the state of the money and the flow's stops 
   const keys = new Set();
   for (const [, , state, action] of SWAP_STATES) {
     keys.add("swap.state." + state);
-    keys.add("swap.action." + action);
+    keys.add("swap.action." + (action === "withdraw" ? "open" : action));
   }
   for (const [, , state] of MONEY_STATES) if (state !== "unchecked") keys.add("money." + state);
   keys.add("money.reading");
@@ -1625,6 +1625,11 @@ await check("the keys leave the tab once the transfer is sent", async () => {
 await check("a withdrawal refreshes its balance and reopens a closed wallet", async () => {
   const { checkOpenAndSync } = await import("./check-send.mjs");
   return checkOpenAndSync();
+});
+
+await check("mainnet uses the wallet cut and keeps its Monero read for withdrawal", async () => {
+  const { checkUnmarkedNetwork } = await import("./check-page.mjs");
+  return checkUnmarkedNetwork();
 });
 
 await check("the wallet is loaded once and a node change asks only the node", async () => {

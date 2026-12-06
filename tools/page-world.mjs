@@ -58,6 +58,7 @@ export function makeOrder({
   index,
   side,
   amountWei,
+  xmrAmount = 0n,
   t1,
   readyBy,
   person,
@@ -107,7 +108,7 @@ export function makeOrder({
         order.edPointClaimer,
         order.edViewPointLocker,
         order.amountWei.toString(16),
-        "0",
+        xmrAmount.toString(16),
         readyBy.toString(16),
         t1.toString(16),
         salt,
@@ -322,98 +323,7 @@ export async function xmrWorld({
   // holds and the pool is not served; "spent" when the pool holds a spend of the swaps' XMR; "no-headers" when it serves
   // no block header, so no swap gets a start height. A held gate is a late answer.
   const node = { mode: "ok" };
-  const blockAt = (height) => (["pool", "empty"].includes(node.mode) ? [] : blocks.get(height) || []);
-  const SPENDING = word("5be4d");
-  const header = (height) => ({
-    height,
-    hash: blockHash(height),
-    prev_hash: blockHash(height - 1),
-    timestamp: NOW_SEC - (node.mode === "stale" ? 86400 * 10 : 60) - (TIP - height) * 120,
-    num_txes: blockAt(height).length,
-  });
-  const moneroNode = (url, init) => {
-    const path = url.slice(STAGENET_NODE.length);
-    const request = JSON.parse(init.body);
-    // The withdrawal's own read of the node (readRecovery) names itself "info"; a probe does not.
-    const read = request.method === "get_info" && request.id === "info";
-    const name =
-      path === "/is_key_image_spent"
-        ? "spent status"
-        : read
-          ? "node"
-          : request.method === "get_info"
-            ? "probe " + STAGENET_NODE
-            : "monero";
-    return gate.call(name, async () => {
-      if (path === "/json_rpc") {
-        if (request.method === "get_info") {
-          if (read && node.mode === "lost") throw new TypeError("Failed to fetch");
-          return json({
-            result: { status: "OK", height: TIP + 1, nettype: "stagenet", synchronized: node.mode !== "syncing" },
-          });
-        }
-        if (request.method === "get_block_header_by_height") {
-          if (node.mode === "no-headers") return { ok: false, status: 503 };
-          return json({ result: { status: "OK", block_header: header(request.params.height) } });
-        }
-        if (request.method === "get_block") {
-          const txs = blockAt(request.params.height).map((entry) => entry.id);
-          return json({
-            result: {
-              status: "OK",
-              block_header: header(request.params.height),
-              tx_hashes: node.mode === "short" ? [] : txs,
-            },
-          });
-        }
-        if (request.method === "is_key_image_spent") {
-          // MONEROD HAS NO SUCH JSON-RPC METHOD: the spent check is the `/is_key_image_spent` path only, and the
-          // fake must answer what the node answers. The branch was a shape no real node serves.
-          throw new Error("monerod has no is_key_image_spent JSON-RPC method");
-        }
-      }
-      if (path === "/get_transactions") {
-        const spends = swaps.map((swap) => ({ key: { k_image: swap.image, key_offsets: [] } }));
-        const spending = { id: SPENDING, tx: { version: 2, vin: spends, vout: [], extra: [] } };
-        const all = [...blocks.values()].flat().concat(spending);
-        const found = request.txs_hashes.map((id) => all.find((entry) => entry.id === id));
-        return json({
-          status: "OK",
-          txs: found.map((entry) => ({ tx_hash: entry.id, block_height: entry.height ?? fundedAt })),
-          txs_as_json: found.map((entry) => JSON.stringify(entry.tx)),
-        });
-      }
-      if (path === "/get_transaction_pool_hashes") {
-        if (node.mode === "short") return { ok: false, status: 503 };
-        return json({
-          status: "OK",
-          tx_hashes:
-            node.mode === "pool"
-              ? blocks.get(fundedAt).map((entry) => entry.id)
-              : node.mode === "spent"
-                ? [SPENDING]
-                : [],
-        });
-      }
-      if (path === "/is_key_image_spent") {
-        // THE SPENT CHECK IS A PATH, NOT A JSON-RPC METHOD. monerod answers 0 for an unspent image and 2 for one
-        // spent in the pool; the world's `spent` mode puts the swap's image in that pool (the same SPENDING transaction
-        // the pool-hashes answer names), so the SDK's re-check sees the spend it is meant to catch.
-        const images = Array.isArray(request.key_images) ? request.key_images : [];
-        const spentStatus = images.map((image) => {
-          const asked = String(image).replace(/^0x/i, "").toLowerCase();
-          if (node.mode === "withdrawn") return 1;
-          if (node.mode === "partial" && swaps.some((s) => s.image === asked)) return 1;
-          return node.mode === "spent" &&
-            swaps.some((swap) => String(swap.image).replace(/^0x/i, "").toLowerCase() === asked)
-            ? 2
-            : 0;
-        });
-        return json({ status: "OK", spent_status: spentStatus });
-      }
-      throw new Error("the page asked the Monero node for " + path + " " + (request.method || ""));
-    });
-  };
+  const moneroNode = moneroDaemon({ blocks, fundedAt, node, swaps, gate });
 
   const chain = settlementChain(
     swaps.map((swap) => swap.order),
@@ -536,6 +446,101 @@ export async function xmrWorld({
   return world;
 }
 
+function moneroDaemon({ blocks, fundedAt, node, swaps, gate }) {
+  const blockAt = (height) => (["pool", "empty"].includes(node.mode) ? [] : blocks.get(height) || []);
+  const SPENDING = word("5be4d");
+  const header = (height) => ({
+    height,
+    hash: blockHash(height),
+    prev_hash: blockHash(height - 1),
+    timestamp: NOW_SEC - (node.mode === "stale" ? 86400 * 10 : 60) - (TIP - height) * 120,
+    num_txes: blockAt(height).length,
+  });
+  return (url, init) => {
+    const path = new URL(url).pathname;
+    const request = JSON.parse(init.body);
+    // The withdrawal's own read of the node (readRecovery) names itself "info"; a probe does not.
+    const read = request.method === "get_info" && request.id === "info";
+    const name =
+      path === "/is_key_image_spent"
+        ? "spent status"
+        : read
+          ? "node"
+          : request.method === "get_info"
+            ? "probe " + STAGENET_NODE
+            : "monero";
+    return gate.call(name, async () => {
+      if (path === "/json_rpc") {
+        if (request.method === "get_info") {
+          if (read && node.mode === "lost") throw new TypeError("Failed to fetch");
+          return json({
+            result: { status: "OK", height: TIP + 1, nettype: "stagenet", synchronized: node.mode !== "syncing" },
+          });
+        }
+        if (request.method === "get_block_header_by_height") {
+          if (node.mode === "no-headers") return { ok: false, status: 503 };
+          return json({ result: { status: "OK", block_header: header(request.params.height) } });
+        }
+        if (request.method === "get_block") {
+          const txs = blockAt(request.params.height).map((entry) => entry.id);
+          return json({
+            result: {
+              status: "OK",
+              block_header: header(request.params.height),
+              tx_hashes: node.mode === "short" ? [] : txs,
+            },
+          });
+        }
+        if (request.method === "is_key_image_spent") {
+          // MONEROD HAS NO SUCH JSON-RPC METHOD: the spent check is the `/is_key_image_spent` path only, and the
+          // fake must answer what the node answers. The branch was a shape no real node serves.
+          throw new Error("monerod has no is_key_image_spent JSON-RPC method");
+        }
+      }
+      if (path === "/get_transactions") {
+        const spends = swaps.map((swap) => ({ key: { k_image: swap.image, key_offsets: [] } }));
+        const spending = { id: SPENDING, tx: { version: 2, vin: spends, vout: [], extra: [] } };
+        const all = [...blocks.values()].flat().concat(spending);
+        const found = request.txs_hashes.map((id) => all.find((entry) => entry.id === id));
+        return json({
+          status: "OK",
+          txs: found.map((entry) => ({ tx_hash: entry.id, block_height: entry.height ?? fundedAt })),
+          txs_as_json: found.map((entry) => JSON.stringify(entry.tx)),
+        });
+      }
+      if (path === "/get_transaction_pool_hashes") {
+        if (node.mode === "short") return { ok: false, status: 503 };
+        return json({
+          status: "OK",
+          tx_hashes:
+            node.mode === "pool"
+              ? blocks.get(fundedAt).map((entry) => entry.id)
+              : node.mode === "spent"
+                ? [SPENDING]
+                : [],
+        });
+      }
+      if (path === "/is_key_image_spent") {
+        // THE SPENT CHECK IS A PATH, NOT A JSON-RPC METHOD. monerod answers 0 for an unspent image and 2 for one
+        // spent in the pool; the world's `spent` mode puts the swap's image in that pool (the same SPENDING transaction
+        // the pool-hashes answer names), so the SDK's re-check sees the spend it is meant to catch.
+        const images = Array.isArray(request.key_images) ? request.key_images : [];
+        const spentStatus = images.map((image) => {
+          const asked = String(image).replace(/^0x/i, "").toLowerCase();
+          if (node.mode === "withdrawn") return 1;
+          if (node.mode === "partial" && swaps.some((s) => s.image === asked)) return 1;
+          return node.mode === "spent" &&
+            swaps.some((swap) => String(swap.image).replace(/^0x/i, "").toLowerCase() === asked)
+            ? 2
+            : 0;
+        });
+        return json({ status: "OK", spent_status: spentStatus });
+      }
+      throw new Error("the page asked the Monero node for " + path + " " + (request.method || ""));
+    });
+  };
+}
+
 // --- the ETH side ----------------------------------------------------------------------------------
 
 // The escrow's own rule for a half (NinseiEscrow.halfMatchesCommit): the low 160 bits of keccak256(x || y) of half * G.
@@ -550,7 +555,7 @@ function halfCommitment(half) {
  * its maker marked ready, in its claim window, of one key; a buy past its deadline of another. `from` is the first order's
  * number: worlds with other numbers have other halves.
  */
-export function ethWorld(net, { from = 20 } = {}) {
+export function ethWorld(net, { from = 20, scenario } = {}) {
   const gate = gates();
   const requests = []; // every request that left the page, to a host or to the wallet, with what it carried
   const sent = []; // the transactions the wallet was handed, each with the hash it answered with
@@ -565,18 +570,53 @@ export function ethWorld(net, { from = 20 } = {}) {
     other: { words: KEY_TWO, eth: "1.1", side: "locker", ...past },
   };
   Object.values(orders).forEach((entry, at) => {
-    const order = makeOrder({ ...entry, net, index: from + at, person, amountWei: entry.eth * 10 + "0".repeat(17) });
+    const chosen = scenario?.name && orders[scenario.name] === entry;
+    if (chosen) Object.assign(entry, { readyBy: NOW_SEC + scenario.readyIn, t1: NOW_SEC + (scenario.t1In ?? 3600) });
+    const order = makeOrder({
+      ...entry,
+      xmrAmount: chosen ? (scenario.signed ?? 300000000000n) : 0n,
+      net,
+      index: from + at,
+      person,
+      amountWei: entry.eth * 10 + "0".repeat(17),
+    });
     const own = entry.side === "locker" ? order.commitHalfLocker : order.commitHalfClaimer;
     assert.equal(own.slice(-40), halfCommitment("0x" + order.half()), "the example order commits to another half");
-    order.events = entry.side === "claimer" ? [eventLog(order, "Ready", { by: depositor })] : [];
+    if (chosen) order.marked = scenario.ready ? "1" : "0";
+    order.events =
+      entry.side === "claimer" && order.marked !== "0" ? [eventLog(order, "Ready", { by: depositor })] : [];
     Object.assign(entry, { order, escrow: order.escrow });
   });
+  const arrival = { mode: scenario?.mode || "ok" };
+  const blocks = new Map();
+  const fundedAt = TIP - (scenario?.confirmations ?? 20) + 1;
+  const daemon = moneroDaemon({ blocks, fundedAt, node: arrival, swaps: [], gate });
+  async function loadFunding() {
+    if (!scenario || blocks.size) return;
+    const entry = orders[scenario.name];
+    const sdk = createNinsei({ settlement: { chain: net.id }, xmrNetwork: SETTLEMENT[net.id].monero, mode: "live" });
+    const built = await sdk.sweep.fromOrder({
+      mnemonic: entry.words,
+      chainId: net.chainId,
+      network: net.id,
+      moneroNetwork: SETTLEMENT[net.id].monero,
+      order: { ...entry.order, identified: true, factory: net.factory, amount: entry.order.amountWei.toString() },
+    });
+    const amounts = scenario.transfers ?? [scenario.amount ?? 300000000000n];
+    const transactions = amounts.map((amount, index) => {
+      const id = word((0xf00d + index).toString(16));
+      const { tx } = funding(built.address, amount, id);
+      tx.unlock_time = scenario.locked ? TIP + 100 : 0;
+      return { id, tx };
+    });
+    blocks.set(fundedAt, transactions);
+  }
   const all = Object.values(orders).map((entry) => entry.order);
 
   const selector = (name) => topic(name + "()").slice(0, 10);
   const slots = (order) => ({
     status: word("1") + word("0") + word("0") + word(order.amountWei.toString(16)),
-    ready: word(order.side === "claimer" ? depositor : "0"),
+    ready: word(order.marked ?? (order.side === "claimer" ? "1" : "0")),
     t1: word(order.t1.toString(16)),
     readyBy: word(order.readyBy.toString(16)),
     termsHash: word("7e"),
@@ -623,8 +663,14 @@ export function ethWorld(net, { from = 20 } = {}) {
           if (wallet.selects && !wallet.stays) wallet.chainId = Number(params[0].chainId);
           return null;
         }
-        if (method === "eth_getBlockByNumber") return { timestamp: "0x" + NOW_SEC.toString(16) };
+        if (method === "eth_getBlockByNumber")
+          return {
+            number: "0xabc",
+            hash: "0x" + word("abc"),
+            timestamp: "0x" + (wallet.blockTime ?? NOW_SEC).toString(16),
+          };
         if (method === "eth_call") {
+          if (wallet.noContract) return "0x";
           // THE ACTION'S DRY RUN. The SDK simulates refund(0) before it asks the wallet to sign and accepts only
           // the escrow's own BadHalf revert; the zero word cannot match the order's half commitment.
           if (params[0].data.startsWith("0x7249fbb6"))
@@ -657,6 +703,7 @@ export function ethWorld(net, { from = 20 } = {}) {
   return {
     now: NOW,
     net,
+    arrival,
     orders,
     person,
     wallet,
@@ -672,6 +719,11 @@ export function ethWorld(net, { from = 20 } = {}) {
       if (url.startsWith("./monero.worker.js"))
         return { status: 200, arrayBuffer: async () => new ArrayBuffer(1_500_000) };
       if (chain.answers(url)) return chain.fetch(url, init);
+      if (scenario && [STAGENET_NODE, "https://stagenet.xmr.kernal.eu:38089"].includes(new URL(url).origin)) {
+        await loadFunding();
+        if (scenario.one && !url.startsWith(STAGENET_NODE)) throw new TypeError("independent node unavailable");
+        return daemon(url, init);
+      }
       if (url.endsWith("/json_rpc")) {
         const { method, params } = JSON.parse(init.body);
         const stagenet = url.startsWith(STAGENET_NODE);

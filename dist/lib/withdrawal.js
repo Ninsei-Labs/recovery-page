@@ -7,21 +7,11 @@
 //   - a sell that failed: the maker took its ETH back after the deadline, revealing its half (refunded).
 // Every other state needs nothing from this page, or needs time. The words live in locales/<tag>/.
 
-// WHAT A SWAP NEEDS, from the escrow's events and its deadline (`deadline` in ms, `now` in ms):
-//   withdraw - the maker's half is on chain: a buy it claimed, a sell it refunded;
-//   refund   - a buy whose deposit deadline passed: the person's ETH can go back to the locker;
-//   claim    - a sell the person may take before t1, once the maker marked ready or readyBy passed;
-//   later    - the deal is open; the money can be taken back after the deadline if it does not complete;
-//   none     - nothing to do here: a buy refunded to the wallet that paid, a sell paid out to the person;
-//   ambiguous - the factory did not identify one escrow under the salt; no signing path;
-//   unknown  - the chain did not answer, or answered with an escrow that was never funded: never "nothing to do".
-// `state` names the sentence: `<side>.<claimed|refunded|declined|open|late>`, `ambiguous`, or `unknown`.
+// List rows use only the order and topic-only settlement events. An open order can be inspected.
 export function swapState({
   side,
   status,
   deadline = null,
-  readyBy = null,
-  now = Date.now(),
   identified = null,
   identifiedReason = null,
   saltMatches = 0,
@@ -46,18 +36,8 @@ export function swapState({
     return { state: `${side}.claimed`, action: side === "buy" ? "withdraw" : "none", params: {} };
   if (status.isRefunded === true)
     return { state: `${side}.refunded`, action: side === "buy" ? "none" : "withdraw", params: {} };
-  if (!Number.isFinite(deadline) || deadline <= 0 || !Number.isFinite(now)) return unknown;
-  // THE PERSON'S SIDE DECIDES THE ACTION. On a buy the person deposited the ETH (locker): after t1 the deposit can be
-  // refunded. On a sell the person is the claimer: before t1 they may claim once the maker marked ready or readyBy
-  // passed; at t1 the claim window closes and the maker's refund is awaited.
-  if (side === "buy") {
-    return now >= deadline
-      ? { state: "buy.late", action: "refund", params: { deadline } }
-      : { state: "buy.open", action: "later", params: { deadline } };
-  }
-  if (now >= deadline) return { state: "sell.late", action: "none", params: {} };
-  const claimOpen = status.isReady === true || (Number.isFinite(readyBy) && readyBy > 0 && now >= readyBy);
-  return { state: "sell.open", action: claimOpen ? "claim" : "later", params: { deadline } };
+  if (!Number.isFinite(deadline) || deadline <= 0) return unknown;
+  return { state: side + ".open", action: "open", params: { deadline } };
 }
 
 // THE STATUS FROM THE ESCROW'S EVENTS, WITHOUT ONE CALL PER ORDER. A found order starts funded. A claim emits
@@ -132,6 +112,7 @@ export function walletState({ plan, balance } = {}) {
 }
 
 export const XMR_CONFIRMATIONS = 10;
+export const SALE_AMOUNT_RULE = "sale-105";
 
 // readRecovery computes these amounts from verified output commitments and mapped key images.
 export function recoveryState(read) {
