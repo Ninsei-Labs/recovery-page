@@ -296,6 +296,12 @@ export async function checkWithdrawWaits() {
           assert.ok(first, `${what}: Withdraw cannot be pressed`);
           await page.until(held.reached, what);
           const did = (await act(page)) || {};
+          if (why === "changed" && wait === "node")
+            assert.doesNotMatch(
+              page.text("moneyHead"),
+              /could not be verified/,
+              "an address edit is not a failed read",
+            );
           if (again) assert.equal(did.again, false, `${what}: a second Withdraw while one is running`);
           // WHAT THE PAGE SHOWS WHILE THE WAIT STANDS, which a wait that never ends would show for good.
           if (!did.newer) {
@@ -343,7 +349,7 @@ export async function checkWithdrawWaits() {
 
 export async function checkConfirmWaits() {
   let cases = 0;
-  for (const wait of ["rpc", "node"]) {
+  for (const wait of ["node", "spent status"]) {
     for (const { name, act, to, why, again, leaves } of ACTS) {
       for (const never of NEVER.includes(name) ? [false, true] : [false]) {
         const what = `${name} at Confirm's "${wait}"${never ? ", which never ends" : ""}`;
@@ -608,7 +614,7 @@ export async function checkNodeAnswer() {
       if (meanwhile === "another confirmation" || meanwhile === "a Confirm is running") {
         await withdraw(page, "first", B, 1);
         // The balance was read again, so what the wallet holds is known again.
-        assert.equal(page.text("moneyHead"), "The XMR of this swap can be withdrawn", `${what}: the head`);
+        assert.equal(page.text("moneyHead"), "2.5 XMR is available to withdraw", `${what}: the head`);
       }
       if (meanwhile === "a Confirm is running") {
         const node = world.hold("node");
@@ -865,6 +871,7 @@ export async function checkNodeAndHeight() {
     const first = world.hold("probe " + STAGENET_NODE);
     page.node(STAGENET_NODE);
     await page.until(first.reached, "the first question");
+    assert.equal(page.shown("moneyHead"), false, "a newly selected node has not read the swap");
     page.node(DEFAULT_NODE);
     await world.quiet();
     page.node(STAGENET_NODE);
@@ -890,6 +897,7 @@ export async function checkNodeAndHeight() {
     assert.match(page.text("withdrawError"), /^Enter the swap's start block/);
     assert.deepEqual(world.wallets, [], "a wallet was opened without a start block");
     assert.ok(page.type("restoreHeight", "1999905"));
+    assert.equal(page.shown("moneyHead"), false, "a typed height has not been read");
     const held = world.hold("rpc");
     const first = page.press("withdraw");
     await page.until(held.reached, "Withdraw waiting before its wallet is built");
@@ -1030,7 +1038,8 @@ export async function checkCauses() {
     ["scan", "withdraw"],
     ["sign", "withdraw"],
     ["node", "withdraw"],
-    ["wallet", "send"],
+    ["wallet", "withdraw"],
+    ["spent status", "send"],
     ["relay", "send"],
   ]) {
     for (const quote of quotes) {
@@ -1088,10 +1097,121 @@ export async function checkCauses() {
   return `${cases} failures that quote what they were given: none of it reaches the log, the page or the window`;
 }
 
+// The list knows the settlement event. Only the two reads on our node know the XMR.
+export async function checkOpenedMoney() {
+  const unknown = "The XMR at this address could not be verified";
+  for (const [mode, options, expected, funding, top] of [
+    ["ok", { historical: true }, "2.5 XMR is available to withdraw", 1999986, 2000000],
+    ["ok", { confirmations: 9 }, "XMR arrived at this address and is still locked or awaiting confirmation"],
+    ["ok", { confirmations: 10 }, "2.5 XMR is available to withdraw"],
+    ["ok", { confirmations: 11 }, "2.5 XMR is available to withdraw"],
+    ["ok", { unlock: 2000050 }, "XMR arrived at this address and is still locked or awaiting confirmation"],
+    ["pool", {}, "An XMR payment to this address is waiting for its first block"],
+    ["empty", {}, "No XMR arrived in the blocks checked for this swap"],
+    ["partial", { split: true }, "2 XMR has been spent. 0.5 XMR remains at this address"],
+    ...["ok", "partial"].map((mode) => [
+      mode,
+      { split: true, secondConfirmations: 5 },
+      "XMR arrived at this address and is still locked or awaiting confirmation",
+    ]),
+    ["spent", {}, "A withdrawal from this address is waiting for confirmation"],
+    ["withdrawn", {}, "Already withdrawn: XMR arrived at this swap's address and has left it"],
+    ...["short", "lost", "stale", "syncing"].map((mode) => [mode, {}, unknown]),
+  ]) {
+    const world = await xmrWorld(options);
+    await runPage(world, async (page) => {
+      await search(page, KEY_ONE);
+      const list = page.text("swapList");
+      assert.ok(list.includes("The maker took the ETH") && list.includes("Open swap"));
+      assert.doesNotMatch(list, /XMR.*(withdraw|available)/i, "an unread row claims a balance");
+      const start = world.requests.length;
+      world.node.mode = mode;
+      const reading = ["withdrawn", "ok"].includes(mode) ? world.hold("spent status") : null;
+      const open = page.open(ETH.first);
+      if (reading) {
+        await page.until(reading.reached, "the spent-status pass");
+        assert.equal(
+          page.text("moneyHead"),
+          "Checking this swap's Monero address",
+          "the open swap reported money before its spend check",
+        );
+        assert.equal(page.shown("dest"), false);
+        reading.release();
+      }
+      await open.ended;
+      assert.equal(page.text("moneyHead"), expected, mode + ": " + page.log());
+      const requests = world.requests.slice(start);
+      const monero = requests.filter((r) => r.url.includes("xmr") || r.url.includes("cakewallet"));
+      assert.ok(
+        monero.every((r) => r.url.startsWith(STAGENET_NODE + "/")),
+        "a second node received the swap read",
+      );
+      if (options.secondConfirmations === 5) {
+        assert.equal(page.press("withdraw"), false, "withdrawal offered with an immature unspent output");
+        assert.deepEqual(world.wallets, []);
+      } else if (mode === "partial") {
+        page.type("dest", A);
+        await page.press("withdraw").ended;
+        assert.ok(page.can("send"), "the remaining unspent output can be confirmed");
+        await page.press("send").ended;
+        assert.equal(world.given.length, 1, "one partial withdrawal reached relay");
+        assert.deepEqual(
+          world.given[0].images,
+          [world.swaps[0].outputs[1].image],
+          "the wallet relayed only the second output",
+        );
+        assert.equal(world.given[0].amount, 499_970_000_000n);
+      }
+      if (expected === unknown)
+        assert.match(page.text("checkNode"), /xmr-stagenet.ninsei.finance could not read this swap/);
+      if (mode === "lost") {
+        world.node.mode = "ok";
+        await withdraw(page, "first", A);
+        assert.equal(page.text("checkNode"), "Node answers", "retry clears the failed swap read");
+      }
+      if (funding) {
+        const facts = page
+          .el("swapInfo")
+          .querySelectorAll("dd")
+          .map((el) => el.textContent);
+        assert.deepEqual(facts.slice(-2), [funding.toLocaleString("en-US"), top.toLocaleString("en-US")]);
+      }
+    });
+  }
+  for (const change of ["missing half", "outputs change"]) {
+    const world = await xmrWorld();
+    await runPage(world, async (page) => {
+      await search(page, KEY_ONE);
+      const oldFetch = world.fetch;
+      let changed = false;
+      if (change === "missing half") world.swaps[0].order.makerHalf = "0x" + "0".repeat(64);
+      else
+        world.fetch = async (url, init) => {
+          const response = await oldFetch(url, init);
+          if (!changed && url.endsWith("/get_transaction_pool_hashes")) {
+            changed = true;
+            world.node.mode = "empty";
+          }
+          return response;
+        };
+      await page.open(ETH.first).ended;
+      if (change === "missing half") {
+        assert.match(page.text("moneyHead"), /half/i);
+        assert.equal(page.shown("dest"), false);
+      } else {
+        assert.equal(changed, true);
+        assert.equal(page.text("moneyHead"), unknown, "a different output set in the second pass has no balance");
+      }
+    });
+  }
+  return "withdrawal states from the funding range and the selected node's current spend observation";
+}
+
 if (import.meta.main) {
   // The memory of a process is looked for first: a small heap is read in a moment, and a check before it leaves more.
   for (const check of [
     checkLeftKeepsNothing,
+    checkOpenedMoney,
     checkOpenWaits,
     checkWithdrawWaits,
     checkConfirmWaits,

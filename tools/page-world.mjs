@@ -29,7 +29,7 @@ const ORDER_BLOCK = 335_050_000;
 // The factory and the chain the example XMR swaps are on; an ETH world is given its own network.
 const SEPOLIA = { id: "arbitrum-sepolia", chainId: 421614, factory: "0xe692b3526f79d85f666af4b506999f78e0e016c9" };
 const TIP = 2_000_000; // the top Monero block
-const FUNDED_AT = TIP - 25;
+
 const ORDER_SEC = NOW_SEC - 3600;
 
 const word = (v) => String(v).replace(/^0x/, "").padStart(64, "0");
@@ -230,13 +230,26 @@ const blockHash = (height) => word((0xb10c0000000000n + BigInt(height)).toString
  * units; `fees` are those of the first, second... signature, so two transfers of one swap differ on the screen. `from` is
  * the first order's number: worlds with other numbers have other keys.
  */
-export async function xmrWorld({ from = 0 } = {}) {
+export async function xmrWorld({
+  from = 0,
+  split = false,
+  confirmations = 26,
+  secondConfirmations = confirmations,
+  unlock = 0,
+  historical = false,
+} = {}) {
   const gate = gates();
   const given = []; // what the node was given: { to, from, fee, id }
   const wallets = []; // every wallet the library opened: { address, closed, node, height }
   const requests = [];
   const person = "0x" + "11".repeat(20);
-  const common = { side: "locker", t1: NOW_SEC - 1200, readyBy: NOW_SEC - 2400, person };
+  const common = {
+    side: "locker",
+    t1: NOW_SEC - (historical ? 9000 : 1200),
+    readyBy: NOW_SEC - (historical ? 10800 : 2400),
+    person,
+  };
+  const fundedAt = TIP - confirmations + 1;
   const swaps = [
     {
       name: "first",
@@ -282,46 +295,69 @@ export async function xmrWorld({ from = 0 } = {}) {
     });
     assert.ok(scalarFromMoneroHex(keys.privateSpendKey) > 0n, "the example swap has no spend key");
     const id = word((0xf00d + index).toString(16));
-    const { tx, output } = funding(built.address, swap.xmr, id);
+    const { tx, output } = funding(built.address, split ? swap.xmr - 500_000_000_000n : swap.xmr, id);
+    tx.unlock_time = unlock;
     const [image] = await core.sweep.keyImages({ keys, arrival: { outputs: [output] } });
     // The spend key itself is kept nowhere here: a check that looks for it in memory must not find the world's own.
     const keyDigest = digest(keys.privateSpendKey);
     Object.assign(swap, { order, address: built.address, image: image.keyImage, signed: 0, keyDigest });
-    const block = blocks.get(FUNDED_AT) || [];
-    block.push({ id, tx });
-    blocks.set(FUNDED_AT, block);
+    swap.outputs = [
+      { image: image.keyImage, amount: BigInt(output.amountAtomic), locked: confirmations < 10 || unlock > TIP },
+    ];
+    const add = (height, id, tx) => {
+      if (!blocks.has(height)) blocks.set(height, []);
+      blocks.get(height).push({ id, tx, height });
+    };
+    add(fundedAt, id, tx);
+    if (split) {
+      const secondId = word((0xab00 + index).toString(16));
+      const second = funding(built.address, 500_000_000_000n, secondId);
+      const [mapped] = await core.sweep.keyImages({ keys, arrival: { outputs: [second.output] } });
+      swap.outputs.push({ image: mapped.keyImage, amount: 500_000_000_000n, locked: secondConfirmations < 10 });
+      add(TIP - secondConfirmations + 1, secondId, second.tx);
+    }
   }
 
   // THE NODE. `mode` is "ok"; "lost" when the connection drops; "short" when a block names fewer transactions than it
   // holds and the pool is not served; "spent" when the pool holds a spend of the swaps' XMR; "no-headers" when it serves
   // no block header, so no swap gets a start height. A held gate is a late answer.
   const node = { mode: "ok" };
+  const blockAt = (height) => (["pool", "empty"].includes(node.mode) ? [] : blocks.get(height) || []);
   const SPENDING = word("5be4d");
   const header = (height) => ({
     height,
     hash: blockHash(height),
     prev_hash: blockHash(height - 1),
-    timestamp: NOW_SEC - 60 - (TIP - height) * 120,
-    num_txes: (blocks.get(height) || []).length,
+    timestamp: NOW_SEC - (node.mode === "stale" ? 86400 * 10 : 60) - (TIP - height) * 120,
+    num_txes: blockAt(height).length,
   });
   const moneroNode = (url, init) => {
     const path = url.slice(STAGENET_NODE.length);
     const request = JSON.parse(init.body);
     // The withdrawal's own read of the node (readRecovery) names itself "info"; a probe does not.
     const read = request.method === "get_info" && request.id === "info";
-    const name = read ? "node" : request.method === "get_info" ? "probe " + STAGENET_NODE : "monero";
+    const name =
+      path === "/is_key_image_spent"
+        ? "spent status"
+        : read
+          ? "node"
+          : request.method === "get_info"
+            ? "probe " + STAGENET_NODE
+            : "monero";
     return gate.call(name, async () => {
       if (path === "/json_rpc") {
         if (request.method === "get_info") {
           if (read && node.mode === "lost") throw new TypeError("Failed to fetch");
-          return json({ result: { status: "OK", height: TIP + 1, nettype: "stagenet", synchronized: true } });
+          return json({
+            result: { status: "OK", height: TIP + 1, nettype: "stagenet", synchronized: node.mode !== "syncing" },
+          });
         }
         if (request.method === "get_block_header_by_height") {
           if (node.mode === "no-headers") return { ok: false, status: 503 };
           return json({ result: { status: "OK", block_header: header(request.params.height) } });
         }
         if (request.method === "get_block") {
-          const txs = (blocks.get(request.params.height) || []).map((entry) => entry.id);
+          const txs = blockAt(request.params.height).map((entry) => entry.id);
           return json({
             result: {
               status: "OK",
@@ -343,13 +379,21 @@ export async function xmrWorld({ from = 0 } = {}) {
         const found = request.txs_hashes.map((id) => all.find((entry) => entry.id === id));
         return json({
           status: "OK",
-          txs: found.map((entry) => ({ tx_hash: entry.id, block_height: FUNDED_AT })),
+          txs: found.map((entry) => ({ tx_hash: entry.id, block_height: entry.height ?? fundedAt })),
           txs_as_json: found.map((entry) => JSON.stringify(entry.tx)),
         });
       }
       if (path === "/get_transaction_pool_hashes") {
         if (node.mode === "short") return { ok: false, status: 503 };
-        return json({ status: "OK", tx_hashes: node.mode === "spent" ? [SPENDING] : [] });
+        return json({
+          status: "OK",
+          tx_hashes:
+            node.mode === "pool"
+              ? blocks.get(fundedAt).map((entry) => entry.id)
+              : node.mode === "spent"
+                ? [SPENDING]
+                : [],
+        });
       }
       if (path === "/is_key_image_spent") {
         // THE SPENT CHECK IS A PATH, NOT A JSON-RPC METHOD. monerod answers 0 for an unspent image and 2 for one
@@ -358,6 +402,8 @@ export async function xmrWorld({ from = 0 } = {}) {
         const images = Array.isArray(request.key_images) ? request.key_images : [];
         const spentStatus = images.map((image) => {
           const asked = String(image).replace(/^0x/i, "").toLowerCase();
+          if (node.mode === "withdrawn") return 1;
+          if (node.mode === "partial" && swaps.some((s) => s.image === asked)) return 1;
           return node.mode === "spent" &&
             swaps.some((swap) => String(swap.image).replace(/^0x/i, "").toLowerCase() === asked)
             ? 2
@@ -415,6 +461,10 @@ export async function xmrWorld({ from = 0 } = {}) {
           closed: false,
         };
         wallets.push(record);
+        const unspent = () =>
+          swap.outputs.filter((o) => node.mode !== "withdrawn" && !(node.mode === "partial" && o.image === swap.image));
+        const unlocked = () => unspent().filter((o) => !o.locked);
+        const total = (outputs) => outputs.reduce((sum, o) => sum + o.amount, 0n);
         const open = () => {
           if (record.closed) throw new Error("Wallet is closed");
         };
@@ -436,26 +486,41 @@ export async function xmrWorld({ from = 0 } = {}) {
           sync: step("sync"),
           getHeight: step("wallet", async () => TIP + 1),
           getDaemonHeight: step("wallet", async () => TIP + 1),
-          getBalance: step("wallet", async () => swap.xmr),
-          getUnlockedBalance: step("wallet", async () => swap.xmr),
+          getBalance: step("wallet", async () => total(unspent())),
+          getUnlockedBalance: step("wallet", async () => total(unlocked())),
           getTxs: step("wallet", async () => [{}]),
-          getOutputs: step("wallet", async () => [
-            { getIsLocked: () => false, getIsFrozen: () => false, getKeyImage: () => ({ getHex: () => swap.image }) },
-          ]),
+          getOutputs: step("wallet", async () =>
+            unspent().map((o) => ({
+              getIsLocked: () => o.locked,
+              getIsFrozen: () => false,
+              getKeyImage: () => ({ getHex: () => o.image }),
+            })),
+          ),
           addListener: step("wallet"),
           removeListener: step("wallet"),
           sweepUnlocked: step("sign", async ({ address, relay }) => {
             assert.equal(relay, false, "a signature that sends");
             const fee = swap.fees[(swap.signed += 1) - 1];
             const id = word((0x5e4d0000 + swaps.indexOf(swap) * 256 + swap.signed).toString(16));
-            const inputs = [{ getKeyImage: () => ({ getHex: () => swap.image }) }];
-            const tx = { to: address, amount: swap.xmr - fee, fee, id };
+            const spendable = unlocked();
+            const inputs = spendable.map((o) => ({ getKeyImage: () => ({ getHex: () => o.image }) }));
+            const tx = { to: address, amount: total(spendable) - fee, fee, id };
             return [{ ...tx, getHash: () => id, getFee: () => fee, getInputs: () => inputs }];
           }),
           // The node has the transfer from the call on; its answer is the held one.
           relayTxs: (signed) => {
             open();
-            for (const { to, amount, fee, id } of signed) given.push({ from: swap.name, to, amount, fee, id });
+            for (const tx of signed) {
+              const { to, amount, fee, id } = tx;
+              given.push({
+                from: swap.name,
+                to,
+                amount,
+                fee,
+                id,
+                images: tx.getInputs().map((input) => input.getKeyImage().getHex()),
+              });
+            }
             return gate.call("relay", async () => {
               if (world.relay === "lost") throw new Error("the connection was reset");
               return world.relay === "no-id" ? [] : signed.map((tx) => tx.id);

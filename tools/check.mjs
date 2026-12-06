@@ -468,7 +468,7 @@ await check("the node list has no check button and no field, and its rows are ra
 });
 
 // --- 2b. the recovery key, the swaps it finds, the state of their money --------------------------
-const { swapState, moneyState, statusFromEvents, scanStartHeight, tipHeaderHeight, tipTrusted } = await import(
+const { swapState, walletState, statusFromEvents, scanStartHeight, tipHeaderHeight, tipTrusted } = await import(
   pathToFileURL(join(ROOT, "lib", "withdrawal.js")).href
 );
 const { SETTLEMENT, settlementOf, evmCall, keyNetworks } = await import(
@@ -697,7 +697,7 @@ await check("escrow events name the claim, refund and decline without status()",
 
 // [what it is, request, expected state]
 const MONEY_STATES = [
-  ["the maker's half was read", { plan: { revealedHalf: true } }, "ready"],
+  ["the maker's half alone cannot establish a balance", { plan: { revealedHalf: true } }, "unchecked"],
   ["the half could not be read", { plan: { revealedHalf: false } }, "unread"],
   ["no plan", { plan: null }, "unread"],
   [
@@ -750,7 +750,7 @@ await check(
   "the money of a found swap: ready, unread, locked, withdrawn, never arrived, incomplete, or unknown",
   () => {
     for (const [what, request, state] of MONEY_STATES) {
-      assert.deepEqual(moneyState(request), { state, params: {} }, what);
+      assert.equal(walletState(request), state, what);
     }
     return `${MONEY_STATES.length} cases`;
   },
@@ -794,7 +794,7 @@ await check("every word a swap row, the state of the money and the flow's stops 
     keys.add("swap.state." + state);
     keys.add("swap.action." + action);
   }
-  for (const [, , state] of MONEY_STATES) keys.add("money." + state);
+  for (const [, , state] of MONEY_STATES) if (state !== "unchecked") keys.add("money." + state);
   keys.add("money.reading");
   for (const why of ["side", "spend-point", "own-view-point", "maker-view-point"]) keys.add("log.order." + why);
   // The flow's keys are written as data (say(el, key)), not as t() calls.

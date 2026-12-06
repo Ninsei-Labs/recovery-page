@@ -108,7 +108,8 @@ export async function checkRows() {
     const buttons = descendants(rendered).filter((node) => node.tag === "button");
     const actionable = ["withdraw", "refund", "claim"].includes(expectedAction);
     assert.equal(buttons.length, actionable ? 1 : 0, "only actionable rows offer a button");
-    if (actionable) assert.equal(buttons[0].textContent, "swap.action." + expectedAction);
+    if (actionable)
+      assert.equal(buttons[0].textContent, "swap.action." + (expectedAction === "withdraw" ? "open" : expectedAction));
     rows++;
     return result;
   }
