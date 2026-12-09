@@ -210,9 +210,8 @@ own tag; `latest` has `packages: write` and points `latest` at it;
 `publish` has `contents: write` and only attaches the verified archive, after the image exists;
 `deploy` has `contents: read` and uploads the same built `dist/` to Cloudflare Pages; `promotions` has no
 access and says what moved. The deploy job
-uses the protected `recovery-deploy` environment, which is where the required reviewers and the
-`CLOUDFLARE_API_TOKEN` (Cloudflare Pages: Edit) and `CLOUDFLARE_ACCOUNT_ID` environment secrets
-belong. A missing Cloudflare token leaves the archive published and skips the deploy, as before.
+uses the protected `recovery-deploy` environment. A missing Cloudflare token leaves the archive
+published and skips the deploy, as before.
 
 Only the newest tag on `main` moves the image's `latest` and the production page, one release at a time, and the
 tags are read again at the moment of the move. An older tag that is dispatched, run again or approved late finishes
