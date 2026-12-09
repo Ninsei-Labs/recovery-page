@@ -300,7 +300,7 @@ jobs:
     permissions:
       contents: read # checkout the pinned deploy tool
       actions: read # download the release-dist artifact
-    # The environment, not this file, carries the protection rule and the required reviewers (#58).
+    # The environment, not this file, carries the protection rule.
     environment:
       name: recovery-deploy
       url: https://recovery.ninsei.finance
@@ -331,10 +331,9 @@ jobs:
           bun install --frozen-lockfile
           bun -e 'const p = require("./node_modules/wrangler/package.json"); if (p.version !== "4.160.1") { console.error("wrangler " + p.version); process.exit(1); }'
 
-      # CLOUDFLARE PAGES GETS THE dist/ THIS RUN BUILT AND CHECKED. Two repository secrets:
-      # CLOUDFLARE_API_TOKEN (Account, Cloudflare Pages: Edit) and CLOUDFLARE_ACCOUNT_ID. The project is created on
-      # the first deploy; `dist/_headers` carries the security headers, which Pages applies. No GitHub app is linked
-      # to Cloudflare: the run uploads the files itself, with wrangler run by Bun.
+      # CLOUDFLARE PAGES GETS THE dist/ THIS RUN BUILT AND CHECKED. The project is created on the first deploy;
+      # `dist/_headers` carries the security headers, which Pages applies. No GitHub app is linked to Cloudflare: the
+      # run uploads the files itself, with wrangler run by Bun.
       - name: Deploy the page to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
