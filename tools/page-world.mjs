@@ -233,7 +233,8 @@ const blockHash = (height) => word((0xb10c0000000000n + BigInt(height)).toString
 /**
  * Swaps whose XMR can be withdrawn: buys the maker completed. Each has its own address, amount and fees, in atomic
  * units; `fees` are those of the first, second... signature, so two transfers of one swap differ on the screen. `from` is
- * the first order's number: worlds with other numbers have other keys.
+ * the first order's number: worlds with other numbers have other keys. `duplicate` puts each funding transaction in
+ * the next block again under another txid: the same one-time key in two transactions.
  */
 export async function xmrWorld({
   from = 0,
@@ -242,6 +243,7 @@ export async function xmrWorld({
   secondConfirmations = confirmations,
   unlock = 0,
   historical = false,
+  duplicate = false,
 } = {}) {
   const gate = gates();
   const given = []; // what the node was given: { to, from, fee, id }
@@ -314,6 +316,7 @@ export async function xmrWorld({
       blocks.get(height).push({ id, tx, height });
     };
     add(fundedAt, id, tx);
+    if (duplicate) add(fundedAt + 1, word((0xd0b1e00 + index).toString(16)), tx);
     if (split) {
       const secondId = word((0xab00 + index).toString(16));
       const second = funding(built.address, 500_000_000_000n, secondId);

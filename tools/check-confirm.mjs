@@ -1129,6 +1129,8 @@ export async function checkOpenedMoney() {
     ]),
     ["spent", {}, "A withdrawal from this address is waiting for confirmation"],
     ["withdrawn", {}, "Already withdrawn: XMR arrived at this swap's address and has left it"],
+    // A one-time key in two transactions: every copy is left out of the totals, so the money is unknown, not absent.
+    ["ok", { duplicate: true }, unknown],
     ...["short", "lost", "stale", "syncing"].map((mode) => [mode, {}, unknown]),
   ]) {
     const world = await xmrWorld(options);
@@ -1139,7 +1141,9 @@ export async function checkOpenedMoney() {
       assert.doesNotMatch(list, /XMR.*(withdraw|available)/i, "an unread row claims a balance");
       const start = world.requests.length;
       world.node.mode = mode;
-      const reading = ["withdrawn", "ok"].includes(mode) ? world.hold("spent status") : null;
+      // An excluded payment leaves no output, so there is no key image whose spent status could be asked.
+      const asks = ["withdrawn", "ok"].includes(mode) && !options.duplicate;
+      const reading = asks ? world.hold("spent status") : null;
       const open = page.open(ETH.first);
       if (reading) {
         await page.until(reading.reached, "the spent-status pass");
