@@ -324,8 +324,9 @@ export async function xmrWorld({
   }
 
   // THE NODE. `mode` is "ok"; "lost" when the connection drops; "short" when a block names fewer transactions than it
-  // holds and the pool is not served; "spent" when the pool holds a spend of the swaps' XMR; "no-headers" when it serves
-  // no block header, so no swap gets a start height. A held gate is a late answer.
+  // holds and the pool is not served; "spent" when the pool holds a spend of the swaps' XMR; "pool-second" when a split
+  // swap's second payment is in the pool, not in a block; "no-headers" when it serves no block header, so no swap gets a
+  // start height. A held gate is a late answer.
   const node = { mode: "ok" };
   const moneroNode = moneroDaemon({ blocks, fundedAt, node, swaps, gate });
 
@@ -450,8 +451,13 @@ export async function xmrWorld({
   return world;
 }
 
+// monerod's block height for a transaction in its pool: the largest uint64, beside `in_pool: true`.
+const MONEROD_POOL_HEIGHT = 18446744073709551615;
+
 function moneroDaemon({ blocks, fundedAt, node, swaps, gate }) {
-  const blockAt = (height) => (["pool", "empty"].includes(node.mode) ? [] : blocks.get(height) || []);
+  const pooled = (entry) => node.mode === "pool-second" && entry.height !== fundedAt;
+  const blockAt = (height) =>
+    ["pool", "empty"].includes(node.mode) ? [] : (blocks.get(height) || []).filter((entry) => !pooled(entry));
   const SPENDING = word("5be4d");
   const header = (height) => ({
     height,
@@ -508,7 +514,11 @@ function moneroDaemon({ blocks, fundedAt, node, swaps, gate }) {
         const found = request.txs_hashes.map((id) => all.find((entry) => entry.id === id));
         return json({
           status: "OK",
-          txs: found.map((entry) => ({ tx_hash: entry.id, block_height: entry.height ?? fundedAt })),
+          txs: found.map((entry) =>
+            pooled(entry)
+              ? { tx_hash: entry.id, in_pool: true, block_height: MONEROD_POOL_HEIGHT }
+              : { tx_hash: entry.id, block_height: entry.height ?? fundedAt },
+          ),
           txs_as_json: found.map((entry) => JSON.stringify(entry.tx)),
         });
       }
@@ -521,7 +531,10 @@ function moneroDaemon({ blocks, fundedAt, node, swaps, gate }) {
               ? blocks.get(fundedAt).map((entry) => entry.id)
               : node.mode === "spent"
                 ? [SPENDING]
-                : [],
+                : [...blocks.values()]
+                    .flat()
+                    .filter(pooled)
+                    .map((entry) => entry.id),
         });
       }
       if (path === "/is_key_image_spent") {

@@ -1114,6 +1114,12 @@ export async function checkOpenedMoney() {
     ["ok", { confirmations: 11 }, "2.5 XMR is available to withdraw"],
     ["ok", { unlock: 2000050 }, "XMR arrived at this address and is still locked or awaiting confirmation"],
     ["pool", {}, "An XMR payment to this address is waiting for its first block"],
+    // A payment in the pool beside one in a block is an arrival still confirming, not a withdrawal.
+    [
+      "pool-second",
+      { split: true, secondConfirmations: 5 },
+      "XMR arrived at this address and is still locked or awaiting confirmation",
+    ],
     ["empty", {}, "No XMR arrived in the blocks checked for this swap"],
     ["partial", { split: true }, "2 XMR has been spent. 0.5 XMR remains at this address"],
     ...["ok", "partial"].map((mode) => [
