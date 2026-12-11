@@ -739,7 +739,14 @@ export async function checkSearchWaits() {
   await runPage(two, async (page) => {
     two.failLogs = true;
     page.type("keyWords", KEY_ONE);
-    await page.press("findSwaps").ended;
+    // A BUSY RPC IS ASKED AGAIN after a pause on the page's clock (the SDK's log reader): the search ends once that time
+    // has passed, and a search that never ends fails here instead of holding the run.
+    const busy = page.press("findSwaps");
+    let ended = false;
+    busy.ended.then(() => (ended = true));
+    await two.quiet();
+    await page.advance(60_000);
+    await page.until(() => ended, "the end of a search on a busy RPC");
     assert.ok(page.shown("keyMore"), "a search that can be repeated");
     two.failLogs = false;
     const held = two.hold("head");

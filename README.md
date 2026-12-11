@@ -35,7 +35,8 @@ What the page reads for a swap, and where:
 | the maker's half       | the escrow's `revealedHalf()`, read by the SDK's `sweep.plan`                                                                                           |
 | the blocks to scan     | from the start block (`sweep.restore`), scanned in full; a scan that does not finish is reported as incomplete, not as "nothing arrived"                |
 
-The search also asks the launch factory's `escrowBySalt(salt)` through the page's public `evmCall`. An order whose
+The search also asks `escrowBySalt(salt)` for every order in the factories' logs, not only the key's, through the page's
+public `evmCall`, so the calls do not show which order the key matched. An order whose
 salt names more than one escrow, or whose factory read does not identify it, is shown with the reason and cannot be
 opened: a key match alone is not a claim.
 
@@ -106,7 +107,7 @@ files, the wallet worker, two bundles and `build.json` with the version, the com
 needs a build step on the host and nothing there is fetched from a CDN.
 
 The bundles are built from **exact** versions of `monero-ts` 0.11.23 and
-`@ninsei-labs/sdk` 0.65.1 (see `package.json`); the versions are not ranges on purpose - a page that handles spend keys should change
+`@ninsei-labs/sdk` 0.66.1 (see `package.json`); the versions are not ranges on purpose - a page that handles spend keys should change
 only when someone changes it.
 
 `bun run serve` serves `dist/` with the page's headers, for looking at a change locally.

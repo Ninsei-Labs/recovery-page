@@ -169,7 +169,7 @@ export function settlementChain(orders, call, failing = () => false, net = SEPOL
         }
         if (method === "eth_call") {
           const to = params[0].to.toLowerCase();
-          // THE ONE-SALT IDENTITY READ. The SDK asks the launch factory's escrowBySalt(bytes32); return the escrow
+          // THE IDENTITY READ. The SDK asks each order's factory for escrowBySalt(bytes32); return the escrow
           // whose salt matches, or the zero address. The escrow's own revealed-half read follows the old path.
           if (to === net.factory || SETTLEMENT[net.id]?.factories[to] !== undefined) {
             const salt = String(params[0].data || "")
@@ -207,12 +207,16 @@ function funding(address, amount, id) {
   const pad = keccak_256(Buffer.concat([bytes("amount"), scalarLe(shared)]));
   const plain = Uint8Array.from(Buffer.from(amount.toString(16).padStart(16, "0"), "hex")).reverse();
   const mask = hashToScalar(bytes("commitment_mask"), scalarLe(shared));
+  // Monero's derive_view_tag: the first byte of keccak("view_tag" || derivation || varint(output index)).
+  const viewTag = hex(
+    keccak_256(Buffer.concat([bytes("view_tag"), Buffer.from(derivation), Buffer.from([0])])).slice(0, 1),
+  );
   return {
     tx: {
       version: 2,
       unlock_time: 0,
       vin: [],
-      vout: [{ amount: 0, target: { tagged_key: { key, view_tag: "00" } } }],
+      vout: [{ amount: 0, target: { tagged_key: { key, view_tag: viewTag } } }],
       extra: [1, ...ed25519.Point.BASE.multiply(secret).toBytes()],
       rct_signatures: {
         type: 6,
