@@ -2,6 +2,7 @@
 printWidth = 120
 
 [install]
-# HOLD NEW RELEASES FOR THREE DAYS (Bun counts seconds), EXCEPT THE SDK.
+# HOLD NEW RELEASES FOR THREE DAYS (Bun counts seconds), EXCEPT THE SDK AND bip39, whose exact version the SDK
+# pins: held, it would hold back every SDK release that moves it. Bun matches package names, not versions.
 minimumReleaseAge = 259200
-minimumReleaseAgeExcludes = ["@ninsei-labs/sdk"]
+minimumReleaseAgeExcludes = ["@ninsei-labs/sdk", "@scure/bip39"]
