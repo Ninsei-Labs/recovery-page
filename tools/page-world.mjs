@@ -169,7 +169,7 @@ export function settlementChain(orders, call, failing = () => false, net = SEPOL
         }
         if (method === "eth_call") {
           const to = params[0].to.toLowerCase();
-          // THE ONE-SALT IDENTITY READ. The SDK asks the launch factory's escrowBySalt(bytes32); return the escrow
+          // THE IDENTITY READ. The SDK asks each order's factory for escrowBySalt(bytes32); return the escrow
           // whose salt matches, or the zero address. The escrow's own revealed-half read follows the old path.
           if (to === net.factory || SETTLEMENT[net.id]?.factories[to] !== undefined) {
             const salt = String(params[0].data || "")
@@ -207,12 +207,16 @@ function funding(address, amount, id) {
   const pad = keccak_256(Buffer.concat([bytes("amount"), scalarLe(shared)]));
   const plain = Uint8Array.from(Buffer.from(amount.toString(16).padStart(16, "0"), "hex")).reverse();
   const mask = hashToScalar(bytes("commitment_mask"), scalarLe(shared));
+  // Monero's derive_view_tag: the first byte of keccak("view_tag" || derivation || varint(output index)).
+  const viewTag = hex(
+    keccak_256(Buffer.concat([bytes("view_tag"), Buffer.from(derivation), Buffer.from([0])])).slice(0, 1),
+  );
   return {
     tx: {
       version: 2,
       unlock_time: 0,
       vin: [],
-      vout: [{ amount: 0, target: { tagged_key: { key, view_tag: "00" } } }],
+      vout: [{ amount: 0, target: { tagged_key: { key, view_tag: viewTag } } }],
       extra: [1, ...ed25519.Point.BASE.multiply(secret).toBytes()],
       rct_signatures: {
         type: 6,
@@ -229,7 +233,8 @@ const blockHash = (height) => word((0xb10c0000000000n + BigInt(height)).toString
 /**
  * Swaps whose XMR can be withdrawn: buys the maker completed. Each has its own address, amount and fees, in atomic
  * units; `fees` are those of the first, second... signature, so two transfers of one swap differ on the screen. `from` is
- * the first order's number: worlds with other numbers have other keys.
+ * the first order's number: worlds with other numbers have other keys. `duplicate` puts each funding transaction in
+ * the next block again under another txid: the same one-time key in two transactions.
  */
 export async function xmrWorld({
   from = 0,
@@ -238,6 +243,7 @@ export async function xmrWorld({
   secondConfirmations = confirmations,
   unlock = 0,
   historical = false,
+  duplicate = false,
 } = {}) {
   const gate = gates();
   const given = []; // what the node was given: { to, from, fee, id }
@@ -310,6 +316,7 @@ export async function xmrWorld({
       blocks.get(height).push({ id, tx, height });
     };
     add(fundedAt, id, tx);
+    if (duplicate) add(fundedAt + 1, word((0xd0b1e00 + index).toString(16)), tx);
     if (split) {
       const secondId = word((0xab00 + index).toString(16));
       const second = funding(built.address, 500_000_000_000n, secondId);
@@ -320,8 +327,9 @@ export async function xmrWorld({
   }
 
   // THE NODE. `mode` is "ok"; "lost" when the connection drops; "short" when a block names fewer transactions than it
-  // holds and the pool is not served; "spent" when the pool holds a spend of the swaps' XMR; "no-headers" when it serves
-  // no block header, so no swap gets a start height. A held gate is a late answer.
+  // holds and the pool is not served; "spent" when the pool holds a spend of the swaps' XMR; "pool-second" when a split
+  // swap's second payment is in the pool, not in a block; "no-headers" when it serves no block header, so no swap gets a
+  // start height. A held gate is a late answer.
   const node = { mode: "ok" };
   const moneroNode = moneroDaemon({ blocks, fundedAt, node, swaps, gate });
 
@@ -446,8 +454,13 @@ export async function xmrWorld({
   return world;
 }
 
+// monerod's block height for a transaction in its pool: the largest uint64, beside `in_pool: true`.
+const MONEROD_POOL_HEIGHT = 18446744073709551615;
+
 function moneroDaemon({ blocks, fundedAt, node, swaps, gate }) {
-  const blockAt = (height) => (["pool", "empty"].includes(node.mode) ? [] : blocks.get(height) || []);
+  const pooled = (entry) => node.mode === "pool-second" && entry.height !== fundedAt;
+  const blockAt = (height) =>
+    ["pool", "empty"].includes(node.mode) ? [] : (blocks.get(height) || []).filter((entry) => !pooled(entry));
   const SPENDING = word("5be4d");
   const header = (height) => ({
     height,
@@ -504,7 +517,11 @@ function moneroDaemon({ blocks, fundedAt, node, swaps, gate }) {
         const found = request.txs_hashes.map((id) => all.find((entry) => entry.id === id));
         return json({
           status: "OK",
-          txs: found.map((entry) => ({ tx_hash: entry.id, block_height: entry.height ?? fundedAt })),
+          txs: found.map((entry) =>
+            pooled(entry)
+              ? { tx_hash: entry.id, in_pool: true, block_height: MONEROD_POOL_HEIGHT }
+              : { tx_hash: entry.id, block_height: entry.height ?? fundedAt },
+          ),
           txs_as_json: found.map((entry) => JSON.stringify(entry.tx)),
         });
       }
@@ -517,7 +534,10 @@ function moneroDaemon({ blocks, fundedAt, node, swaps, gate }) {
               ? blocks.get(fundedAt).map((entry) => entry.id)
               : node.mode === "spent"
                 ? [SPENDING]
-                : [],
+                : [...blocks.values()]
+                    .flat()
+                    .filter(pooled)
+                    .map((entry) => entry.id),
         });
       }
       if (path === "/is_key_image_spent") {

@@ -1285,9 +1285,11 @@ await check(
         rpcs: SETTLEMENT["arbitrum-sepolia"].rpcs,
         fetchImpl: async (_url, init) => {
           const filter = JSON.parse(init.body).params[0];
-          assert.ok(Array.isArray(filter.topics[0]), "the SDK's topic alternatives did not reach transport");
+          // ONE OrderCreated FORM PER REQUEST (findSwaps): an RPC answers only the topic it was asked for.
+          assert.equal(typeof filter.topics[0], "string", "an OrderCreated form did not reach transport on its own");
           assert.equal(filter.address, factory);
-          return { ok: true, status: 200, json: async () => ({ result: logsFor(blocks) }) };
+          const logs = filter.topics[0] === ORDER_CREATED_TOPIC ? logsFor(blocks) : [];
+          return { ok: true, status: 200, json: async () => ({ result: logs }) };
         },
       });
       const found = await findSwaps({

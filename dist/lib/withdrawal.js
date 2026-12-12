@@ -116,11 +116,19 @@ export const SALE_AMOUNT_RULE = "sale-105";
 
 // readRecovery computes these amounts from verified output commitments and mapped key images.
 export function recoveryState(read) {
+  // AN EXCLUDED OUTPUT IS NOT AN EMPTY ADDRESS. A one-time key seen in two transactions is left out of the transfers
+  // and totals (duplicateOutputKeys), so what the address holds is unknown, whatever the totals say.
+  if (Array.isArray(read.duplicateOutputKeys) && read.duplicateOutputKeys.length > 0) return "unknown";
   switch (read.withdrawalState) {
     case "empty":
       return "empty";
     case "pending":
-      return "pending";
+      // PENDING IS THE ADDRESS'S OWN SPEND WAITING IN THE POOL, OR A PAYMENT TO IT STILL IN THE POOL. Every spend and
+      // every transfer of the read says whether it is in the pool; a read that shows neither is not worded.
+      if (!Array.isArray(read.spends)) return "unknown";
+      if (read.spends.some((spend) => spend.pool === true)) return "pending";
+      if (!read.transfers.some((tx) => tx.pool === true)) return "unknown";
+      return read.transfers.every((tx) => tx.pool === true) ? "incoming" : "waiting";
     case "withdrawn":
       return "withdrawn";
     case "partly-withdrawn":

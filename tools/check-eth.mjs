@@ -963,7 +963,8 @@ export async function checkRecoveryDecisions() {
     [buy, 181, { mode: "empty" }, true, true],
     [buy, 180, { mode: "empty" }, false, false],
     [buy, 179, { mode: "empty" }, false, false],
-    [buy, 400, { mode: "pool" }, true, true],
+    // A payment the operators see in the pool is confirming: the SDK waits for it instead of opening the early refund.
+    [buy, 400, { mode: "pool" }, false, true],
     [buy, 400, { confirmations: 5 }, false, true],
     [buy, 400, { one: true, confirmations: 5 }, true, true],
     [buy, 400, { amount: 400000000000n }, false, true],

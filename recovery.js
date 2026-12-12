@@ -845,8 +845,9 @@ async function readSwaps(mine, more) {
         chainId: net.chainId,
         factories: net.factories,
         evmLogs: logReader,
-        // THE ONE-SALT IDENTITY READ. The SDK asks the launch factory's escrowBySalt(salt); the page supplies
-        // its public eth_call seam, so two key matches under one salt stay unidentified.
+        // THE IDENTITY READ. The SDK asks escrowBySalt(salt) for every order in the log answer, not only the key's,
+        // so the calls do not show which salt the key matched; the page supplies its public eth_call seam, so two key
+        // matches under one salt stay unidentified.
         evmCall: (request) => evmCall(net.id, request),
         toBlock: latest,
         // THE START HEIGHT IS THE SDK'S RULE: the page hands it the order's block time and a Monero node's tip and
@@ -2148,7 +2149,7 @@ async function observeOutputs(swap, height, transfer = null) {
         viewSecret: privateViewKey,
         spendPub: mod.decodeAddressKeys(address).spendPub,
         fromHeight: height,
-        toHeight: end.beyondTip ? null : end.toHeight,
+        toHeight: end.toHeight,
         fetch: globalThis.fetch,
         minConfirmations: XMR_CONFIRMATIONS,
         ...extra,
