@@ -1,8 +1,8 @@
 {
   "name": "@ninsei-labs/recovery-page",
   "version": "0.4.8",
-  "commit": "8e1472002ea8ca7db0a90d87bb769b954f9d2dec",
-  "builtAt": "2026-12-06T17:14:07.769Z",
+  "commit": "b219a7f8dd66da450e2f7ec3cc620ebf3ad316f4",
+  "builtAt": "2026-12-12T10:57:16.196Z",
   "files": [
     {
       "file": "monero.worker.js",
@@ -16,8 +16,8 @@
     },
     {
       "file": "assets/vendors/sdk/sdk-browser.js",
-      "bytes": 1376754,
-      "sha256": "a54eda4d00d9445a28102855fbe53c7b0719810ead054766eab0902b870312db"
+      "bytes": 1430168,
+      "sha256": "26e91850f27ce206b3ff580a474324021953d1572701ddb92ce6ed82f1b1b029"
     },
     {
       "file": "locales/available.js",
@@ -37,7 +37,7 @@
     {
       "file": "index.html",
       "bytes": 13879,
-      "sha256": "3ea5faae1caab9ba1eb7defd25165342ebac878b4aade409177dbe30293b066c"
+      "sha256": "37fd0674566088cffc08d39dacc0d2a78fdedcc80291c16d7c4d4aad4defaa02"
     },
     {
       "file": "recovery.css",
@@ -61,8 +61,8 @@
     },
     {
       "file": "THIRD_PARTY_NOTICES.txt",
-      "bytes": 473579,
-      "sha256": "392765f2e66fca2ccc526e981059e1392788cbea52502a2443cfa17f613b4129"
+      "bytes": 476219,
+      "sha256": "7acc7ad223ea3f164251daa6a2c7c8c9874b89397324a4d4e19957ffbf45d753"
     },
     {
       "file": "lib/node.js",
@@ -86,8 +86,8 @@
     },
     {
       "file": "lib/withdrawal.js",
-      "bytes": 6705,
-      "sha256": "c5d339f2237e444c87c4816a873039fb6ba7d74e69b586568b5216b462686953"
+      "bytes": 7530,
+      "sha256": "1f41821110cbb25a44233238f3a41332b02611a2ddcd30e3200ad5224b477333"
     },
     {
       "file": "assets/fonts/chakra-petch-OFL.txt",
@@ -151,8 +151,8 @@
     },
     {
       "file": "recovery.js",
-      "bytes": 123439,
-      "sha256": "2416948921a851c0fff758377f23ac53d7d03fdde9a68618c304512a74fc0a34"
+      "bytes": 123504,
+      "sha256": "8903ca7d2af7d28ca950560dab62372fd0c34dc09ebdb404563ca9e2c5f554f8"
     },
     {
       "file": "diagnostics.js",

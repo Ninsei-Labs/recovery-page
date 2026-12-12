@@ -52,7 +52,7 @@ import { sideOf, deadlineOf, readyByOf, newOrders, orderId, swapStateOf, ethReci
 // PATHS ARE RELATIVE: a domain root and a subdirectory must both work. The `?v=` hash is stamped by build/build.mjs.
 const BUNDLE = "./assets/vendors/monero/monero-ts-browser.js?v=6177f32d";
 const WORKER = "./monero.worker.js?v=86c88603";
-const SDK_BUNDLE = "./assets/vendors/sdk/sdk-browser.js?v=a54eda4d";
+const SDK_BUNDLE = "./assets/vendors/sdk/sdk-browser.js?v=26e91850";
 // THIS PAGE TALKS TO NO SERVICE. The SDK's service routes (a height the app remembers, the revealed half's
 // fallback, the "withdrawn" mark) get this fetch, which answers "unavailable" without a request: the height comes
 // from the chain or the person, the half from the chain, and a withdrawal needs nobody told. So only the Monero
@@ -845,8 +845,9 @@ async function readSwaps(mine, more) {
         chainId: net.chainId,
         factories: net.factories,
         evmLogs: logReader,
-        // THE ONE-SALT IDENTITY READ. The SDK asks the launch factory's escrowBySalt(salt); the page supplies
-        // its public eth_call seam, so two key matches under one salt stay unidentified.
+        // THE IDENTITY READ. The SDK asks escrowBySalt(salt) for every order in the log answer, not only the key's,
+        // so the calls do not show which salt the key matched; the page supplies its public eth_call seam, so two key
+        // matches under one salt stay unidentified.
         evmCall: (request) => evmCall(net.id, request),
         toBlock: latest,
         // THE START HEIGHT IS THE SDK'S RULE: the page hands it the order's block time and a Monero node's tip and
@@ -2148,7 +2149,7 @@ async function observeOutputs(swap, height, transfer = null) {
         viewSecret: privateViewKey,
         spendPub: mod.decodeAddressKeys(address).spendPub,
         fromHeight: height,
-        toHeight: end.beyondTip ? null : end.toHeight,
+        toHeight: end.toHeight,
         fetch: globalThis.fetch,
         minConfirmations: XMR_CONFIRMATIONS,
         ...extra,
