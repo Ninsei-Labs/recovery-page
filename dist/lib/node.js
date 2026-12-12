@@ -19,7 +19,7 @@
 //
 // NOTHING SECRET LIVES HERE. A node address is public by nature; the wallet's keys never leave the tab.
 
-import { nameOf, pageFailure } from "./reason.js?v=0.4.8";
+import { nameOf, pageFailure } from "./reason.js?v=0.4.9";
 
 // A wallet node can be chosen by the person. A witness is used only by the SDK's independent arrival check.
 export const MONERO_NODES = Object.freeze(
