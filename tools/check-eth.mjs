@@ -1119,6 +1119,28 @@ export async function checkEscrowBinding() {
   });
 }
 
+export async function checkEscrowBindingBeforeSend() {
+  const [net] = networks();
+  const world = ethWorld(net);
+  const entry = world.orders.refund;
+  const fake = "0x" + "ee".repeat(20);
+  return runPage(world, async (page) => {
+    await search(page, KEY_ONE);
+    const opened = page.open(ETH.refund);
+    assert.ok(opened, "the honest row cannot be opened");
+    await opened.ended;
+    await connect(page);
+    assert.ok(page.can("ethSend"), `the honest row did not connect: ${page.text("ethError")}`);
+    // THE WALLET'S FACTORY ANSWER CHANGES AFTER CONNECT. The opened row still names its real escrow, so only a fresh
+    // wallet-bound read before the send can catch the change.
+    entry.order.realEscrow = fake;
+    await page.press("ethSend").ended;
+    assert.match(page.text("ethError"), /escrow is not the one its factory names/, page.log());
+    assert.deepEqual(world.sent, [], "a changed factory answer reached eth_sendTransaction");
+    return "a factory answer that changes between Connect and Confirm refuses to send";
+  });
+}
+
 if (import.meta.main) {
   // The memory of a process is looked for first: a small heap is read in a moment, and a check before it leaves more.
   for (const check of [
@@ -1132,6 +1154,7 @@ if (import.meta.main) {
     checkEthKey,
     checkEthCauses,
     checkEscrowBinding,
+    checkEscrowBindingBeforeSend,
   ])
     console.log("ok    " + (await check()));
 }

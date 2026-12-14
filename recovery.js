@@ -1369,6 +1369,7 @@ async function ethConnect() {
     // search's identity answer came from the public seam that served the order; only this wallet-bound read binds it.
     if (!(await escrowBound(swap, wallet))) {
       if (!live()) return false;
+      Object.assign(eth, { injected: null, account: null });
       log(
         t("log.eth.unbound", { escrow: short(row.swap.escrow) }) +
           (wallet.code === null ? "" : "; " + t("reason.wallet", { code: String(wallet.code) })),
