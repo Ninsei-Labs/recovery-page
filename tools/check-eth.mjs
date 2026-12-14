@@ -1007,19 +1007,30 @@ export async function checkRecoveryDecisions() {
         what,
       );
       const slots = requests.filter((r) => r.method === "eth_call");
-      assert.equal(slots.length, 4, what + ": wallet cut");
+      const binding = slots.filter((r) => JSON.parse(r.body)[0].to === String(net.factory).toLowerCase());
+      const orderSlots = slots.filter((r) => JSON.parse(r.body)[0].to !== String(net.factory).toLowerCase());
+      assert.equal(binding.length, 1, what + ": one factory binding read");
+      if (payment.noContract) {
+        assert.equal(orderSlots.length, 0, what + ": order slots were read without a factory answer");
+      } else {
+        assert.equal(orderSlots.length, 4, what + ": wallet cut");
+        assert.ok(
+          orderSlots.every((r) => JSON.parse(r.body)[1] === "0xabc"),
+          what + ": slot block",
+        );
+      }
       assert.ok(
-        slots.every((r) => JSON.parse(r.body)[1] === "0xabc"),
-        what + ": slot block",
+        binding.every((r) => JSON.parse(r.body)[1] === "latest"),
+        what + ": binding block",
       );
       assert.deepEqual(
         requests.filter((r) => r.method === "eth_getBlockByNumber").map((r) => JSON.parse(r.body)[0]),
-        ["latest", "0xabc"],
+        payment.noContract ? [] : ["latest", "0xabc"],
         what,
       );
       assert.deepEqual(world.sent, [], what);
       if (payment.noContract) {
-        assert.match(page.log(), /the EVM wallet was not connected: .*no-contract/);
+        assert.match(page.log(), /not its factory's escrow/, what);
         assert.equal(page.shown("ethWallet"), false, what);
         assert.ok(page.can("ethConnect"), what);
         world.wallet.noContract = false;
@@ -1027,7 +1038,7 @@ export async function checkRecoveryDecisions() {
         assert.ok(page.can("ethSend"), "retry reads the escrow again");
         world.wallet.noContract = true;
         await page.press("ethSend").ended;
-        assert.match(page.log(), /the ETH action failed: .*no-contract/);
+        assert.match(page.log(), /not its factory's escrow/, what);
         assert.ok(page.can("ethConnect"), "the failed confirm cut can be retried");
         assert.deepEqual(world.sent, []);
       }
@@ -1070,6 +1081,44 @@ export async function checkRecoveryDecisions() {
   return "SDK #390 claim and refund windows, eight sale-band cases, single-block wallet cuts and fresh proofs at Confirm";
 }
 
+export async function checkEscrowBinding() {
+  const [net] = networks();
+  const world = ethWorld(net);
+  const entry = world.orders.refund;
+  const real = entry.escrow;
+  const fake = "0x" + "ee".repeat(20);
+  // THE PUBLIC SEARCH ANSWER IS FORGED; THE WALLET'S FACTORY ANSWER STAYS THE REAL ONE. The log's escrow word and
+  // the public escrowBySalt answer both name the fake address, so only the wallet-bound factory read can catch it.
+  entry.realEscrow = real;
+  entry.order.realEscrow = real;
+  entry.escrow = fake;
+  entry.order.escrow = fake;
+  entry.order.log.topics[1] = "0x" + "0".repeat(24) + fake.slice(2);
+  return runPage(world, async (page) => {
+    await search(page, KEY_ONE);
+    const opened = page.open(ETH.refund);
+    assert.ok(opened, "the forged row cannot be opened");
+    await opened.ended;
+    assert.equal(page.text("ethError"), "", "the forged row was prepared without its factory answer");
+    const connected = page.press("ethConnect");
+    assert.ok(connected, "Connect cannot be pressed on the forged row");
+    await connected.ended;
+    assert.match(page.text("ethError"), /escrow is not the one its factory names/, page.log());
+    assert.equal(page.can("ethSend"), false, "the forged row offers a send");
+    assert.deepEqual(world.sent, [], "a forged order reached eth_sendTransaction");
+    assert.ok(
+      world.requests.some(
+        (request) =>
+          request.to === "wallet" &&
+          request.method === "eth_call" &&
+          JSON.parse(request.body)[0].to === String(net.factory).toLowerCase(),
+      ),
+      "the page did not ask the wallet's factory for the escrow",
+    );
+    return "a forged escrow name on the public search is refused by the wallet's factory answer";
+  });
+}
+
 if (import.meta.main) {
   // The memory of a process is looked for first: a small heap is read in a moment, and a check before it leaves more.
   for (const check of [
@@ -1082,6 +1131,7 @@ if (import.meta.main) {
     checkEthOnce,
     checkEthKey,
     checkEthCauses,
+    checkEscrowBinding,
   ])
     console.log("ok    " + (await check()));
 }

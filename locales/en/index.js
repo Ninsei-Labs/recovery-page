@@ -128,6 +128,8 @@ export default {
     "eth.err.key": "Another Ninsei key was entered, so nothing was handed to your wallet. Press Confirm and send again",
     "eth.err.check":
       "The order did not pass the check before sending, so nothing was sent. The technical log below says why",
+    "eth.err.bound":
+      "This swap's escrow is not the one its factory names for it, so nothing was sent. The technical log below says why",
     "eth.err.refused": "The wallet or the network refused this transaction. The technical log below says why",
     "eth.err.window": "This action is not open in the order's current window",
     "eth.err.receipt":
@@ -137,6 +139,7 @@ export default {
       "The wallet gave no clear answer, so the transaction may have been sent. Check your wallet. If it is not there, reload this page to start again",
     "log.eth.opened": "ETH action for {escrow}: {kind}",
     "log.eth.prepareFailed": "the ETH action could not be prepared: {words}",
+    "log.eth.unbound": "the order's escrow is not its factory's escrow for its salt: {escrow}",
     "log.eth.connected": "EVM wallet connected: {address} on chain {chainId}",
     "log.eth.connectFailed": "the EVM wallet was not connected: {words}",
     "log.eth.sent": "ETH {kind} sent: {hash}",

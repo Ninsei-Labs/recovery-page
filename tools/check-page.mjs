@@ -21,7 +21,15 @@ export async function checkUnmarkedNetwork() {
     ...row,
     net,
     status,
-    swap: { ...row.swap, t1: now + 1500, readyBy: now + 400, startHeight: 3, xmrAmount: "300000000000" },
+    swap: {
+      ...row.swap,
+      factory: "0x" + "dd".repeat(20),
+      salt: "0x" + "ab".repeat(32),
+      t1: now + 1500,
+      readyBy: now + 400,
+      startHeight: 3,
+      xmrAmount: "300000000000",
+    },
   };
   const material = {
     kind: "refund",
@@ -70,7 +78,13 @@ export async function checkUnmarkedNetwork() {
   });
   page.facades.set("arbitrum/mainnet", core);
   page.__seed({ key: { mnemonic: "synthetic", fingerprint: "fp" }, nodeNetwork: "mainnet" });
-  window.ethereum = { request: async () => net.chainId };
+  window.ethereum = {
+    request: async (request) => {
+      if (request.method === "eth_call" && String(request.params?.[0]?.data || "").startsWith("0xacfa990d"))
+        return "0x" + "0".repeat(24) + order.swap.escrow.slice(2);
+      return net.chainId;
+    },
+  };
   assert.equal(await page.openSwap(order), true);
   assert.equal(cuts.length, 0, "an opened live swap asked for a public cut");
   await elements.get("ethConnect").listeners.click();

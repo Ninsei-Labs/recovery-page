@@ -691,6 +691,22 @@ export function ethWorld(net, { from = 20, scenario } = {}) {
           };
         if (method === "eth_call") {
           if (wallet.noContract) return "0x";
+          // THE FACTORY'S OWN ANSWER, THROUGH THE WALLET. The page asks escrowBySalt(salt) here before it lets an
+          // opened order name an escrow; a forged public log cannot change this answer.
+          const to = String(params[0].to || "").toLowerCase();
+          const factoryCall =
+            to === String(net.factory).toLowerCase() ||
+            Object.values(SETTLEMENT).some((chain) => chain.factories[to] !== undefined);
+          if (factoryCall) {
+            const salt = String(params[0].data || "")
+              .slice(10)
+              .toLowerCase();
+            const entry = Object.values(orders).find(
+              (candidate) => String(candidate.order.salt).replace(/^0x/, "").toLowerCase() === salt,
+            );
+            assert.ok(entry, "the wallet was asked the factory for a salt that is no order's");
+            return "0x" + word(entry.order.realEscrow || entry.escrow);
+          }
           // THE ACTION'S DRY RUN. The SDK simulates refund(0) before it asks the wallet to sign and accepts only
           // the escrow's own BadHalf revert; the zero word cannot match the order's half commitment.
           if (params[0].data.startsWith("0x7249fbb6"))

@@ -1,8 +1,8 @@
 {
   "name": "@ninsei-labs/recovery-page",
   "version": "0.4.9",
-  "commit": "49dec308008e3cd7f590a71e1e032f69ce993fde",
-  "builtAt": "2026-12-12T11:31:02.762Z",
+  "commit": "b83c2b6d4b8af57af36f7b7038d8c07cc114cf35",
+  "builtAt": "2026-12-14T10:52:18.774Z",
   "files": [
     {
       "file": "monero.worker.js",
@@ -26,8 +26,8 @@
     },
     {
       "file": "locales/en/index.js",
-      "bytes": 39675,
-      "sha256": "e6abbd2ac006dcfa9bb87733d13830dbacc1b167d370aa012c4e372c595de65c"
+      "bytes": 39915,
+      "sha256": "1c35c467b3c1964aa8b48e7b354c375196086f35c6f30002cdbed07cc363ed9d"
     },
     {
       "file": "locales/index.js",
@@ -37,7 +37,7 @@
     {
       "file": "index.html",
       "bytes": 13879,
-      "sha256": "d8437c42ae2c03705a03c0e6e4b1f3d6540ee78328d805a68cf11715857aea4d"
+      "sha256": "d1c93611b2f7df53788a73bcd9cce39023bfb6ae186394cb49bda969062f2d53"
     },
     {
       "file": "recovery.css",
@@ -151,8 +151,8 @@
     },
     {
       "file": "recovery.js",
-      "bytes": 123504,
-      "sha256": "ca175d6e6d1a39ef4e3b634917af634301535015d98d13614d7f0732aec255e5"
+      "bytes": 126255,
+      "sha256": "e70cf89ad2e73876385a11805e5b1f5af22dbf6815765d41d7e85c2a347f9457"
     },
     {
       "file": "diagnostics.js",

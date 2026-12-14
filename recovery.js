@@ -1097,6 +1097,33 @@ function actionCore(swap, wallet = null) {
   });
 }
 
+// THE ORDER'S ESCROW, NAMED BY THE FACTORY ITSELF THROUGH THE CONNECTED WALLET. The search asks
+// escrowBySalt(salt) through the page's public RPCs, the same first-answer-wins seam that served the order, so that
+// answer cannot bind the action: a forged OrderCreated and a forged identity answer agree with each other. This read
+// executes the factory's own code through the wallet's provider, a different trust root. An unreadable answer is not
+// a binding: the action is refused and nothing is sent.
+const ESCROW_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+async function escrowBound(swap, wallet) {
+  const { row } = swap;
+  const factory = String((row.swap && row.swap.factory) || "").toLowerCase();
+  const escrow = String((row.swap && row.swap.escrow) || "").toLowerCase();
+  const salt = String((row.swap && row.swap.salt) || "")
+    .replace(/^0x/, "")
+    .toLowerCase();
+  if (!ESCROW_ADDRESS.test(factory) || !ESCROW_ADDRESS.test(escrow) || !/^[0-9a-f]{64}$/.test(salt)) return false;
+  let answer;
+  try {
+    answer = await wallet.request({
+      method: "eth_call",
+      params: [{ to: factory, data: "0xacfa990d" + salt }, "latest"],
+    });
+  } catch {
+    return false;
+  }
+  const words = String(answer || "").replace(/^0x/, "");
+  return /^[0-9a-fA-F]{64}$/.test(words) && "0x" + words.slice(-40).toLowerCase() === escrow;
+}
+
 // The wallet supplies one cut. Only the decision's underdetermined windows need an
 // independent XMR observation. Reuse that cut after the read, with the current device time.
 async function ethDecision(swap, core, live) {
@@ -1338,6 +1365,17 @@ async function ethConnect() {
         return say(ethErrorEl, "eth.err.claimer", { account, expected });
       }
     }
+    // THE FACTORY'S OWN ANSWER MUST NAME THE ESCROW before the decision reads that escrow through the wallet. The
+    // search's identity answer came from the public seam that served the order; only this wallet-bound read binds it.
+    if (!(await escrowBound(swap, wallet))) {
+      if (!live()) return false;
+      log(
+        t("log.eth.unbound", { escrow: short(row.swap.escrow) }) +
+          (wallet.code === null ? "" : "; " + t("reason.wallet", { code: String(wallet.code) })),
+        "bad",
+      );
+      return say(ethErrorEl, "eth.err.bound", { escrow: short(row.swap.escrow) });
+    }
     // THE WALLET IS THE SWAP'S ONLY ONCE THE WHOLE CHECK PASSED. A failed connection keeps the prepared action, so the
     // next press of Connect tries the same one again.
     const { decision, witnesses, ready, error } = await ethDecision(swap, actionCore(swap, wallet), live);
@@ -1404,6 +1442,21 @@ async function ethSend() {
     if (Number(await wallet.request({ method: "eth_chainId" })) !== Number(material.expect.chainId))
       throw Object.assign(new Error("wallet chain changed"), { code: "wrong-chain" });
     if (!mine()) return false;
+    // THE BINDING IS ASKED AGAIN OF THE WALLET before the transaction is built: the decision and the send both read
+    // the escrow the order names, so the factory's own answer must name it through the wallet, not through the seam
+    // that served the order. Nothing is handed to the wallet unless it holds.
+    if (!(await escrowBound(swap, wallet))) {
+      if (!mine()) return false;
+      eth.checking = null;
+      Object.assign(eth, { injected: null, account: null });
+      log(
+        t("log.eth.unbound", { escrow: short(row.swap.escrow) }) +
+          (wallet.code === null ? "" : "; " + t("reason.wallet", { code: String(wallet.code) })),
+        "bad",
+      );
+      drawEth();
+      return viewing(row) ? say(ethErrorEl, "eth.err.bound", { escrow: short(row.swap.escrow) }) : false;
+    }
     const { decision, arrival, witnesses, ready, error } = await ethDecision(swap, core, mine);
     if (!mine()) return false;
     Object.assign(eth, { decision, witnesses, ready });
